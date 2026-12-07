@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from support import merge, planner, triggers, understand
+from support import lexicon, merge, planner, triggers, understand
 from support.agent import _handle, handle
 from support.llm_reader import ModelHints
 from support.tools import ToolBox
@@ -201,6 +201,34 @@ def test_refund_negations_do_not_create_an_intent(text):
     out = merge.merge(reading, hints(["refund"], {"refund": text}))
     assert "refund" not in out.intents
     assert out.model_status == "rejected"
+
+
+NEGATED_ACTION_PHRASES = [
+    "I didn't ask you to refund this",
+    "I don't want you to refund this",
+    "I don't want to reverse this payment",
+    "I didn't ask you to reverse this payment",
+    "I never requested you to reverse this payment",
+    "I am not asking you to reimburse me",
+]
+
+
+@pytest.mark.parametrize("text", NEGATED_ACTION_PHRASES)
+def test_negated_action_phrases_do_not_create_an_intent(text):
+    reading = u(text)
+    assert "refund" not in reading.intents
+
+    out = merge.merge(reading, hints(["refund"], {"refund": text}))
+    assert "refund" not in out.intents
+    assert out.model_status == "rejected"
+
+
+@pytest.mark.parametrize("text", NEGATED_ACTION_PHRASES)
+def test_negated_action_phrases_are_explicit_and_negative(text):
+    # These are the dangerous shape: the explicit-action check alone would
+    # accept them, so the negation check must agree with it.
+    assert lexicon.has_explicit_refund_cue(text) is True
+    assert lexicon.NO_REFUND_RE.search(text) is not None
 
 
 def test_model_refund_respects_a_policy_question():

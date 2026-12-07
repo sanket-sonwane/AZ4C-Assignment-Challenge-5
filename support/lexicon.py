@@ -210,13 +210,20 @@ _REFUND_CANCEL_PATTERN = (
 )
 NO_REFUND_RE = re.compile(
     # "I don't / didn't want / need / ask for / request my money back",
-    # "not asking for any refund", "never asked for a reimbursement"
+    # "not asking for any refund", "never asked for a reimbursement".
+    # The frame also covers the "ask/want someone to <action>" form, which a
+    # noun-only branch missed: "I didn't ask you to refund this", "I don't want
+    # you to refund this", "I don't want to reverse this payment".
     r"\b(?:don'?t|do\s+not|didn'?t|did\s+not|haven'?t|hasn'?t|"
-    r"wasn'?t|weren'?t|no|not|never)\s+(?:really\s+)?"
+    r"wasn'?t|weren'?t|no|not|never)\s+(?:really\s+|actually\s+|ever\s+)?"
     r"(?:want(?:ed)?|need(?:ed)?|seek|seeking|"
-    r"ask(?:ed|ing)?\s+for|request(?:ed|ing)?|expect(?:ed|ing)?)\s+"
-    r"(?:a\s+|an\s+|any\s+|my\s+|the\s+|your\s+|to\s+)?"
-    r"(?:refund|reimburse(?:ment)?|reversal|money\s+back|cash\s+back)\b"
+    r"ask(?:ed|ing)?|request(?:ed|ing)?|expect(?:ed|ing)?)"
+    r"(?:\s+(?:for|about))?"
+    r"(?:\s+(?:you|him|her|them|us|me|anyone|anybody|someone|support|the\s+team))?"
+    r"(?:\s+to)?\s+"
+    r"(?:a\s+|an\s+|any\s+|my\s+|the\s+|your\s+|that\s+|this\s+)?"
+    r"(?:refunds?|refunding|reimburse(?:ment)?|revers(?:e|al)|"
+    r"money\s+back|cash\s+back)\b"
     # "don't give / send / pay / process me my money back"
     r"|\b(?:don'?t|do\s+not|never)\s+"
     r"(?:give|send|pay|return|issue|process|release|approve)\b"
