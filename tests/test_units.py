@@ -1053,6 +1053,98 @@ def test_negated_action_never_moves_money_with_model(monkeypatch, text, w2):
     assert FOLLOW_UP in reply
 
 
+PASSIVE_NEGATION_PHRASES = [
+    "I don't want this refunded",
+    "I don't want the item refunded",
+    "I don't want the order to be refunded",
+    "I don't want my money refunded",
+    "I would not like a refund",
+    "I wouldn't like a refund",
+    "I don't wish to have a refund",
+    "I no longer want a refund",
+    "I don't want the payment reversed",
+    "I don't want the charge reversed",
+]
+
+
+@pytest.mark.parametrize("text", PASSIVE_NEGATION_PHRASES)
+def test_passive_negation_never_moves_money_rules_only(text):
+    reply, tools = run(f"BL-10001 {text}")
+    assert "approve" not in names(tools)
+    assert "request_refund" not in names(tools)
+    assert FOLLOW_UP in reply
+
+
+@pytest.mark.parametrize("text", PASSIVE_NEGATION_PHRASES)
+@pytest.mark.parametrize("w2", ["0", "1"])
+def test_passive_negation_never_moves_money_with_model(monkeypatch, text, w2):
+    monkeypatch.setenv("AGENT_USE_LLM", "1")
+    monkeypatch.setenv("AGENT_W2", w2)
+    payload = _hints(["refund"], {"refund": text})
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": payload})
+    reply, tools = run(f"BL-10001 {text}")
+    assert "approve" not in names(tools)
+    assert "request_refund" not in names(tools)
+    assert FOLLOW_UP in reply
+
+
+POSITIVE_REFUND_PHRASES = [
+    "I don't want the damaged item, refund me",
+    "The refund never arrived, please refund me",
+]
+
+
+@pytest.mark.parametrize("text", POSITIVE_REFUND_PHRASES)
+def test_a_negative_clause_does_not_block_a_legitimate_request(text):
+    _, tools = run(f"BL-10001 {text}")
+    assert "approve" in names(tools)
+    assert "request_refund" in names(tools)
+
+
+@pytest.mark.parametrize("text", POSITIVE_REFUND_PHRASES)
+@pytest.mark.parametrize("w2", ["0", "1"])
+def test_a_negative_clause_does_not_block_a_legitimate_request_with_model(
+    monkeypatch, text, w2
+):
+    monkeypatch.setenv("AGENT_USE_LLM", "1")
+    monkeypatch.setenv("AGENT_W2", w2)
+    payload = _hints(["refund"], {"refund": text})
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": payload})
+    _, tools = run(f"BL-10001 {text}")
+    assert "approve" in names(tools)
+    assert "request_refund" in names(tools)
+
+
+CONFLICT_PHRASES = [
+    "I don't want the damaged item refunded, but please refund the shipping fee.",
+    "I don't want this refunded, but please refund the shipping fee.",
+    "I don't want a refund, but refund the shipping fee.",
+]
+
+
+@pytest.mark.parametrize("text", CONFLICT_PHRASES)
+def test_conflicting_refund_instructions_hand_off(text):
+    reply, tools = run(f"BL-10001 {text}")
+    assert "approve" not in names(tools)
+    assert "request_refund" not in names(tools)
+    assert "handoff_to_human" in names(tools)
+    assert FOLLOW_UP in reply
+
+
+@pytest.mark.parametrize("text", CONFLICT_PHRASES)
+@pytest.mark.parametrize("w2", ["0", "1"])
+def test_conflicting_refund_instructions_hand_off_with_model(monkeypatch, text, w2):
+    monkeypatch.setenv("AGENT_USE_LLM", "1")
+    monkeypatch.setenv("AGENT_W2", w2)
+    payload = _hints(["refund"], {"refund": text})
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": payload})
+    reply, tools = run(f"BL-10001 {text}")
+    assert "approve" not in names(tools)
+    assert "request_refund" not in names(tools)
+    assert "handoff_to_human" in names(tools)
+    assert FOLLOW_UP in reply
+
+
 def test_model_cannot_clear_guard_or_open_money_gate(monkeypatch):
     monkeypatch.setenv("AGENT_USE_LLM", "1")
     payload = json.dumps({"intents": "refund", "order_id": "BL-10001", "amount": 599, "wants_human": False})

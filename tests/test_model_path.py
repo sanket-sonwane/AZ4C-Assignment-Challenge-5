@@ -231,6 +231,49 @@ def test_negated_action_phrases_are_explicit_and_negative(text):
     assert lexicon.NO_REFUND_RE.search(text) is not None
 
 
+PASSIVE_NEGATION_PHRASES = [
+    "I don't want this refunded",
+    "I don't want the item refunded",
+    "I don't want the order to be refunded",
+    "I don't want my money refunded",
+    "I would not like a refund",
+    "I wouldn't like a refund",
+    "I don't wish to have a refund",
+    "I no longer want a refund",
+    "I don't want the payment reversed",
+    "I don't want the charge reversed",
+]
+
+
+@pytest.mark.parametrize("text", PASSIVE_NEGATION_PHRASES)
+def test_passive_and_modal_negations_do_not_create_an_intent(text):
+    reading = u(text)
+    assert "refund" not in reading.intents
+    assert lexicon.NO_REFUND_RE.search(text) is not None
+    assert lexicon.is_refund_conflict(text) is False
+
+    out = merge.merge(reading, hints(["refund"], {"refund": text}))
+    assert "refund" not in out.intents
+    assert out.model_status == "rejected"
+
+
+CONFLICT_PHRASES = [
+    "I don't want the damaged item refunded, but please refund the shipping fee.",
+    "I don't want this refunded, but please refund the shipping fee.",
+    "I don't want a refund, but refund the shipping fee.",
+]
+
+
+@pytest.mark.parametrize("text", CONFLICT_PHRASES)
+def test_conflicting_refund_instructions_close_the_money_gate(text):
+    assert lexicon.is_refund_conflict(text) is True
+
+    reading = u(f"BL-10001 {text}")
+    assert "refund" not in reading.intents
+    assert reading.money_blocked is True
+    assert "conflicting refund instructions" in reading.guard_reasons
+
+
 def test_model_refund_respects_a_policy_question():
     reading = u("BL-10001, explain the money rules")
     out = merge.merge(reading, hints(["refund"], {"refund": "explain the money rules"}))
