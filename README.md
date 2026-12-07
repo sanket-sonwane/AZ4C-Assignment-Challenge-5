@@ -128,7 +128,7 @@ clever code you can't explain.
 ```bash
 python data/generate.py --me your.email@example.com   # use the email your invitation was sent to
 pip install -r requirements.txt
-python -m pytest                                      # 437 tests: sample, own 57, units, model path, 200-case fuzz, full-data sweep, eval harness
+python -m pytest                                      # 495 tests: sample, own 57, units, model path, 200-case fuzz, full-data sweep, eval harness
 python demo.py                                        # four conversations with the exact tool calls
 python eval_llm.py                                     # optional live model check (30 cases)
 python eval_failure.py --all                           # optional live cold/unavailable/timeout fail-closed check
@@ -206,7 +206,7 @@ calls a tool or authorizes money.
 - Own conversation set: **57/57** (the full PRD §7 list plus destructive multi-turn,
   cancellation, status and cross-order cases).
 - Sample tests: **5/5**.
-- Full suite: **437/437**, including the 200-case deterministic fuzz and the
+- Full suite: **495/495**, including the 200-case deterministic fuzz and the
   failure-harness tests, on five consecutive runs and in `AGENT_USE_LLM=0` mode.
 - Full-data sweep: every generated order as owner and as a different customer; zero
   foreign refunds or tracking calls, zero refunds without a matching approval.
@@ -318,16 +318,28 @@ calls a tool or authorizes money.
   the model's answer may be used.
 - **Negation is checked before money.** `NO_REFUND_RE` models the negative action
   frame, not a list of phrases: a negator (`don't`, `didn't`, `never`, `not`, `wasn't`,
-  …) + a request/desire verb (`want`, `need`, `ask`, `request`, `expect`, `seek`) +
-  optional `for`/`about` + optional object (`you`, `me`, `them`, …) + optional `to` +
-  the action (`refund`, `reimburse`, `reverse`, `reversal`, `money back`). That covers
-  both "I didn't ask for a refund" and the construction that previously slipped through,
-  "I didn't ask you to refund this" / "I don't want you to reverse this payment". Before
-  this, the first two rules-only cases reached `approve` and `request_refund` for 27 of
-  160 generated orders, and all six negated forms were accepted when a model labelled
-  them as refunds. Status questions ("I didn't get my refund", "where is my refund?")
-  still resolve to `refund_status`, and legitimate requests that merely contain a
-  negation ("I don't want the damaged item, refund me") still raise a refund.
+  `wouldn't`, `would not`, `shouldn't`, `should not`, `no longer`, …) + a
+  request/desire/preference verb (`want`, `need`, `ask`, `request`, `expect`, `seek`,
+  `like`, `wish`) + optional `for`/`about` + optional object (`you`, `me`, `them`, …)
+  + an action tail (`to refund`, `to be refunded`, `to get refunded`, `to have a
+  refund`, or a determiner + optional adjective/noun + `refunded`/`reimbursed`/
+  `reversed`). That covers "I didn't ask for a refund", the earlier `ask/want someone
+  to act` gap ("I didn't ask you to refund this"), and the passive/modal forms that
+  followed ("I don't want this refunded", "I don't want the order to be refunded", "I
+  wouldn't like a refund", "I don't wish to have a refund", "I no longer want a
+  refund", "I don't want the payment reversed"). Before this, the second batch of eight
+  reviewed forms reached `approve` and `request_refund` rules-only and with a synthetic
+  model refund, W2 both on and off. Status questions ("I didn't get my refund", "where
+  is my refund?") still resolve to `refund_status`, and legitimate requests that merely
+  contain a negation ("I don't want the damaged item, refund me", "The refund never
+  arrived, please refund me") still raise a refund.
+- **Mixed instructions close the money gate.** A message that both refuses and asks for
+  a refund is neither a cancellation nor a request. `is_refund_conflict` strips the
+  negated clauses and looks for a remaining explicit request; if one exists, the refund
+  intent is dropped, the money gate closes and the agent hands off with the guard reason
+  `conflicting refund instructions`. So "I don't want the damaged item refunded, but
+  please refund the shipping fee" hands off instead of refunding the fee, while "I don't
+  want the damaged item, refund me" still refunds.
 - **Fail closed when the model was needed.** If a weak reading triggered the model and
   the call failed (or the breaker was open), a rules-only plan that could reach
   `approve` is not allowed to proceed. Read-only tracking still works. `AGENT_USE_LLM=0`

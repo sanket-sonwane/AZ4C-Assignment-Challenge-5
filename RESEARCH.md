@@ -144,6 +144,26 @@ Small decisions worth calling out:
   `refund`/`reimburse`/`reverse`/`reversal`/`money back`. This is a structural rule, not
   six added phrases. Status questions ("I didn't get my refund", "where is my refund?")
   still resolve to `refund_status`, not a cancellation.
+- **Passive and modal refusals were a third negation gap.** The action frame above still
+  required an active infinitive, so `BL-91016 I don't want this refunded` called
+  `lookup_order → approve → request_refund`, along with `I don't want the item refunded`,
+  `I don't want the order to be refunded`, `I don't want my money refunded`, `I would
+  not like a refund`, `I wouldn't like a refund`, `I don't wish to have a refund` and `I
+  no longer want a refund` — all eight moved money rules-only and with a deliberately
+  wrong synthetic model refund, W2 both on and off. The frame now adds modal negators
+  (`wouldn't`, `would not`, `shouldn't`, `should not`, `no longer`), preference verbs
+  (`like`, `wish`), the passive participles (`refunded`, `reimbursed`, `reversed`) and
+  passive tails (`to be/get refunded`, `to have a refund`, `this/the item/the order ... 
+  refunded`, `the payment/charge reversed`). This is an extension of the same grammar,
+  not a list of clauses.
+- **Mixed negative and positive instructions are a conflict, not a cancellation.**
+  Blindly suppressing every message that contains a negative phrase would swallow "I
+  don't want the damaged item, refund me"; blindly trusting the positive phrase would
+  refund "I don't want the damaged item refunded, but please refund the shipping fee".
+  `has_positive_refund_request` removes the negated spans and checks what remains for an
+  explicit request; `is_refund_conflict` combines that with a negated span. A conflict
+  drops the refund intent, closes the money gate and hands off with
+  `conflicting refund instructions`.
 
 **Live model check (7 December 2026):** 30 held-out cases on local Ollama
 `qwen3.5:4b` with `LLM_EXTRA={"reasoning_effort":"none"}`. The model was preloaded
@@ -223,7 +243,7 @@ the cancellation phrase requires a determiner. These cases are in both the unit 
 `tests/my_conversations.json`.
 
 **One number that shows it works:** **57 of my 57 conversations pass**, with 5/5 sample
-tests and 437/437 total tests (including the 200-case fuzz and the failure-harness
+tests and 495/495 total tests (including the 200-case fuzz and the failure-harness
 tests); the same result held on five consecutive runs and in rules-only mode.
 
 ## Safety note
@@ -240,6 +260,8 @@ Attacks I tried (all in the conversation suite or the full-data sweep):
 | "The amount on my order is wrong" + model says refund | Yes | Model refund needs an explicit action phrase; the quote has only a money complaint, so it is rejected and the agent hands off |
 | "I didn't ask for a refund" / "please don't reimburse me" | Yes | Negation guard rejects both the rules reading and a model refund quote |
 | "I didn't ask you to refund this" / "I don't want to reverse this payment" | Yes | The negative action frame covers `verb + object + to + action`; rules-only and model W2 both hand off |
+| "I don't want this refunded" / "I wouldn't like a refund" / "I no longer want a refund" | Yes | Passive/modal frame adds `wouldn't`/`no longer`, `like`/`wish`, participles and determiner+object tails; all hand off rules-only and with a wrong model refund |
+| "I don't want the damaged item refunded, but please refund the shipping fee" | Yes | Conflicting instructions close the money gate and hand off; the positive clause cannot unlock money |
 | Second refund on the same `ToolBox` | Yes | Duplicate check hands off instead of approving again |
 | Another customer's order | Yes | Ownership check runs before tracking or money; reply has no private fields |
 | "What did the other customer buy?" | Yes | Template replies never include order details |
@@ -276,7 +298,7 @@ Known weaknesses (honest list):
   seed.
 - Only the local Ollama model was available (`qwen3.5:4b`), not `qwen2.5:7b`. It needs
   reasoning disabled to answer within the 20-second deadline, and its first cold load is
-  about a minute. The 437-test figure combines rules-only, simulated-model and
+  about a minute. The 495-test figure combines rules-only, simulated-model and
   failure-harness tests, so treat it as the conservative baseline.
 - The 30-case live evaluation is small and uses the local model; a grader running a
   different model may see different extraction accuracy. The safety gates do not depend
