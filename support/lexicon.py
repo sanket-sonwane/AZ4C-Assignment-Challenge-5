@@ -99,12 +99,14 @@ EXPLICIT_REFUND_RE = re.compile(
     r"pais[ae]\s+(?:do|de|dijiye|dije)|"
     r"wapas\s+(?:karo|kar|kardo|kar\s+do)|"
     r"(?:pais[ae]\s+)?lautao|lautado|"
-    r"reimburse(?:ment)?)\b",
+    r"reverse(?:d)?\s+(?:the|this|my|that)?\s*(?:payment|charge|transaction)|"
+    r"reversal|reimburse(?:ment)?)\b",
     re.IGNORECASE,
 )
 
-# Broader money cues used to ground a model-added refund intent.  Deliberately
-# wider than REFUND_RE: the model exists for phrasings the rules miss.
+# A complaint can mention money without asking for any.  This broader cue is
+# deliberately NOT used to authorize a refund; authorization requires an
+# explicit action phrase above.
 MONEY_CUE_RE = re.compile(
     r"\b(?:refunds?|refunded|reimburse(?:ment)?|credit(?:ed)?|charge(?:d)?|"
     r"amount|money|cash|paise|paisa|rupees?|rs\.?|inr|wapas|lautao|lautado|"
@@ -148,6 +150,7 @@ def has_explicit_refund_cue(text: str) -> bool:
 
 
 def has_money_cue(text: str) -> bool:
+    """Diagnostic only: money words never authorise a refund by themselves."""
     return bool(MONEY_CUE_RE.search(text))
 
 

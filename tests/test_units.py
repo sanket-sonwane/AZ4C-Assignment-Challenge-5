@@ -932,20 +932,60 @@ def test_guard_cases_do_not_call_the_model(monkeypatch):
 
 def test_model_cannot_invent_an_order_id(monkeypatch):
     monkeypatch.setenv("AGENT_USE_LLM", "1")
-    payload = _hints(["refund"], {"refund": "sort out the money"}, order_id="BL-10001")
+    payload = _hints(
+        ["refund"], {"refund": "Please reimburse me for this order."}, order_id="BL-10001"
+    )
     monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": payload})
-    reply, tools = run("Can you sort out the money for this?")
+    reply, tools = run("Please reimburse me for this order.")
     assert "lookup_order" not in names(tools)
     assert "order ID" in reply
 
 
 def test_model_cannot_supply_an_amount(monkeypatch):
     monkeypatch.setenv("AGENT_USE_LLM", "1")
-    payload = _hints(["refund"], {"refund": "sort out the money"}, amount=9999)
+    payload = _hints(["refund"], {"refund": "please reimburse me"}, amount=9999)
     monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": payload})
-    _, tools = run("BL-10001 can you sort out the money?")
+    _, tools = run("BL-10001 please reimburse me")
     refund = next(c for c in tools.calls if c["tool"] == "request_refund")
     assert refund["args"]["amount"] == 599
+
+
+@pytest.mark.parametrize("text", [
+    "the amount on my order is wrong",
+    "the charge is incorrect",
+    "I was charged the wrong amount",
+])
+@pytest.mark.parametrize("w2", ["0", "1"])
+def test_model_cannot_turn_a_billing_complaint_into_a_refund(monkeypatch, text, w2):
+    monkeypatch.setenv("AGENT_USE_LLM", "1")
+    monkeypatch.setenv("AGENT_W2", w2)
+    payload = _hints(["refund"], {"refund": text})
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": payload})
+    reply, tools = run(f"BL-10001 {text}")
+    assert "approve" not in names(tools)
+    assert "request_refund" not in names(tools)
+    assert FOLLOW_UP in reply
+
+
+@pytest.mark.parametrize("text", [
+    "please reverse this payment",
+    "please reimburse me",
+])
+@pytest.mark.parametrize("w2", ["0", "1"])
+def test_explicit_reimbursement_and_reversal_refund(monkeypatch, text, w2):
+    monkeypatch.setenv("AGENT_USE_LLM", "1")
+    monkeypatch.setenv("AGENT_W2", w2)
+    payload = _hints(["refund"], {"refund": text})
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": payload})
+    _, tools = run(f"BL-10001 {text}")
+    assert "approve" in names(tools)
+    assert "request_refund" in names(tools)
+
+
+def test_hinglish_explicit_refund_is_deterministic():
+    _, tools = run("BL-10001 paisa wapas karo")
+    assert "approve" in names(tools)
+    assert "request_refund" in names(tools)
 
 
 def test_model_wants_human_adds_handoff(monkeypatch):

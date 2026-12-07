@@ -130,13 +130,37 @@ def test_model_cannot_remove_a_rule_intent():
 
 
 def test_model_adds_refund_to_empty_rules():
-    reading = u("BL-10001, sort out the money please")
-    out = merge.merge(reading, hints(["refund"], {"refund": "sort out the money"}))
+    reading = u("BL-10001, please reimburse me")
+    out = merge.merge(reading, hints(["refund"], {"refund": "please reimburse me"}))
     assert "refund" in out.intents
     assert out.model_status == "used"
 
 
-def test_model_refund_needs_a_money_cue():
+@pytest.mark.parametrize("text", [
+    "The amount on my order is wrong",
+    "The charge is incorrect",
+    "I was charged the wrong amount",
+    "sort out the money",
+])
+def test_model_cannot_add_refund_from_a_money_complaint(text):
+    reading = u(f"BL-10001, {text}" if text == "sort out the money" else text)
+    out = merge.merge(reading, hints(["refund"], {"refund": text}))
+    assert "refund" not in out.intents
+    assert out.model_status == "rejected"
+
+
+@pytest.mark.parametrize("text", [
+    "Please reverse this payment",
+    "Please reimburse me",
+])
+def test_model_adds_refund_for_an_explicit_action(text):
+    reading = u(text)
+    out = merge.merge(reading, hints(["refund"], {"refund": text}))
+    assert "refund" in out.intents
+    assert out.model_status == "used"
+
+
+def test_model_refund_needs_an_explicit_action():
     reading = u("BL-10001, please help")
     out = merge.merge(reading, hints(["refund"], {"refund": "please help"}))
     assert "refund" not in out.intents

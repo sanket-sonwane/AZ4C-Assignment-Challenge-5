@@ -134,7 +134,7 @@ def merge(understanding: Understanding, hints: ModelHints) -> Understanding:
                 # the planner owns that decision.
                 continue
             if (
-                lexicon.has_money_cue(quote)
+                lexicon.has_explicit_refund_cue(quote)
                 and not lexicon.NO_REFUND_RE.search(quote)
                 and not lexicon.NO_REFUND_RE.search(understanding.latest_text)
                 and not lexicon.is_refund_policy_question(understanding.latest_text)
