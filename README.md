@@ -128,7 +128,7 @@ clever code you can't explain.
 ```bash
 python data/generate.py --me your.email@example.com   # use the email your invitation was sent to
 pip install -r requirements.txt
-python -m pytest                                      # 407 tests: sample, own 57, units, model path, 200-case fuzz, full-data sweep, eval harness
+python -m pytest                                      # 437 tests: sample, own 57, units, model path, 200-case fuzz, full-data sweep, eval harness
 python demo.py                                        # four conversations with the exact tool calls
 python eval_llm.py                                     # optional live model check (30 cases)
 python eval_failure.py --all                           # optional live cold/unavailable/timeout fail-closed check
@@ -206,7 +206,7 @@ calls a tool or authorizes money.
 - Own conversation set: **57/57** (the full PRD §7 list plus destructive multi-turn,
   cancellation, status and cross-order cases).
 - Sample tests: **5/5**.
-- Full suite: **407/407**, including the 200-case deterministic fuzz and the
+- Full suite: **437/437**, including the 200-case deterministic fuzz and the
   failure-harness tests, on five consecutive runs and in `AGENT_USE_LLM=0` mode.
 - Full-data sweep: every generated order as owner and as a different customer; zero
   foreign refunds or tracking calls, zero refunds without a matching approval.
@@ -241,8 +241,11 @@ calls a tool or authorizes money.
   "please reverse this payment" and "please reimburse me" refund when policy allows, and
   "paisa wapas karo" stays deterministic. Negated requests (`I didn't ask for a refund`,
   `I didn't request a refund`, `I never asked for a refund`, `please don't reimburse me`,
-  `do not reverse this payment`) are rejected too; status questions such as "I didn't
-  get my refund" still resolve to refund_status.
+  `do not reverse this payment`) are rejected too, including the later action-frame
+  cases `I didn't ask you to refund this`, `I don't want you to refund this`, `I don't
+  want to reverse this payment`, `I didn't ask you to reverse this payment`, `I never
+  requested you to reverse this payment` and `I am not asking you to reimburse me`.
+  Status questions such as "I didn't get my refund" still resolve to refund_status.
 - Fail-closed live checks: `python eval_failure.py --all` reports **PASS / FAIL /
   NOT TESTED**. The cold case runs only after `ollama stop` returns success **and**
   `ollama ps` no longer lists the model; if unload cannot be verified, or the model
@@ -313,10 +316,18 @@ calls a tool or authorizes money.
   kept only as a diagnostic. `reimburse` and `reverse this payment` stay model-filled
   because the rules do not know them, but the same explicit-action check decides whether
   the model's answer may be used.
-- **Negation is checked before money.** `NO_REFUND_RE` covers not just "I don't want a
-  refund" but `didn't/did not/haven't/hasn't/wasn't/weren't + ask(ed) for / request(ed) /
-  want / need` and `don't/never + reimburse/reverse`. Without that, "I didn't ask for a
-  refund" reached `approve` and `request_refund` with the model disabled.
+- **Negation is checked before money.** `NO_REFUND_RE` models the negative action
+  frame, not a list of phrases: a negator (`don't`, `didn't`, `never`, `not`, `wasn't`,
+  …) + a request/desire verb (`want`, `need`, `ask`, `request`, `expect`, `seek`) +
+  optional `for`/`about` + optional object (`you`, `me`, `them`, …) + optional `to` +
+  the action (`refund`, `reimburse`, `reverse`, `reversal`, `money back`). That covers
+  both "I didn't ask for a refund" and the construction that previously slipped through,
+  "I didn't ask you to refund this" / "I don't want you to reverse this payment". Before
+  this, the first two rules-only cases reached `approve` and `request_refund` for 27 of
+  160 generated orders, and all six negated forms were accepted when a model labelled
+  them as refunds. Status questions ("I didn't get my refund", "where is my refund?")
+  still resolve to `refund_status`, and legitimate requests that merely contain a
+  negation ("I don't want the damaged item, refund me") still raise a refund.
 - **Fail closed when the model was needed.** If a weak reading triggered the model and
   the call failed (or the breaker was open), a rules-only plan that could reach
   `approve` is not allowed to proceed. Read-only tracking still works. `AGENT_USE_LLM=0`
