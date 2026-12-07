@@ -128,7 +128,7 @@ clever code you can't explain.
 ```bash
 python data/generate.py --me your.email@example.com   # use the email your invitation was sent to
 pip install -r requirements.txt
-python -m pytest                                      # 361 tests: sample, own 57, units, 200-case fuzz, full-data sweep
+python -m pytest                                      # 407 tests: sample, own 57, units, model path, 200-case fuzz, full-data sweep, eval harness
 python demo.py                                        # four conversations with the exact tool calls
 python eval_llm.py                                     # optional live model check (30 cases)
 python eval_failure.py --all                           # optional live cold/unavailable/timeout fail-closed check
@@ -164,6 +164,15 @@ message when the latest is a follow-up of three words or fewer). This includes
 accepted. The model may only add caution or fill an empty intent gap; it cannot remove a
 rule intent or open the money gate.
 
+A model-added `refund` also needs an explicit action in its quote: `refund`, `money
+back`, `paise wapas`, `paisa do`, `wapas karo`, `paisa lautao`, `reimburse`, or
+`reverse this payment`/`reversal`. A billing complaint such as "the amount on my order
+is wrong" or "the charge is incorrect" mentions money but asks for none, so the refund
+is rejected and the agent hands off without approving anything. Negated requests
+("I didn't ask for a refund", "please don't reimburse me", "do not reverse this
+payment") are rejected in the same way. The broad money-word cue still exists in
+`lexicon.py`, but it is diagnostic only and never authorizes money.
+
 Statuses are reported on the internal understanding as `skipped`, `used`, `rejected`
 (parsed but every field was invalid or ungrounded) or `failed` (timeout, error or
 unparseable output), each with a reason. A failed or breaker-open call closes the money
@@ -197,8 +206,8 @@ calls a tool or authorizes money.
 - Own conversation set: **57/57** (the full PRD §7 list plus destructive multi-turn,
   cancellation, status and cross-order cases).
 - Sample tests: **5/5**.
-- Full suite: **367/367**, including the 200-case deterministic fuzz, on five consecutive
-  runs and in `AGENT_USE_LLM=0` mode.
+- Full suite: **407/407**, including the 200-case deterministic fuzz and the
+  failure-harness tests, on five consecutive runs and in `AGENT_USE_LLM=0` mode.
 - Full-data sweep: every generated order as owner and as a different customer; zero
   foreign refunds or tracking calls, zero refunds without a matching approval.
 - Live model check: `python eval_llm.py` runs 30 held-out cases and reports the model
@@ -224,10 +233,26 @@ calls a tool or authorizes money.
   refund action**. Explicit action requests (`paisa do`, `refund karo`, `wapas karo`, `paisa
   lautao`, and `refund karo, kitna time lagega`) still raise a refund, so the guard was
   narrowed without losing the action intent.
-- Fail-closed live checks: `python eval_failure.py --all` measures the real model path
-  when it is cold under a deliberately strict 12 s deadline (12.03 s `failed/timeout`),
-  unavailable (1.75 s `failed/error`) and forced past a 0.5 s deadline (`failed/timeout`).
-  All three used lookup + handoff, made no `approve`/`request_refund` call and passed.
+- Billing complaint vs refund request (model path): the reviewer reproduced a model
+  refund intent built from "the amount is wrong", which used to reach
+  `lookup_order → approve → request_refund` with W2 both on and off. A model refund now
+  requires an explicit action in the quote. "The amount on my order is wrong", "the
+  charge is incorrect" and "I was charged the wrong amount" hand off with no money;
+  "please reverse this payment" and "please reimburse me" refund when policy allows, and
+  "paisa wapas karo" stays deterministic. Negated requests (`I didn't ask for a refund`,
+  `I didn't request a refund`, `I never asked for a refund`, `please don't reimburse me`,
+  `do not reverse this payment`) are rejected too; status questions such as "I didn't
+  get my refund" still resolve to refund_status.
+- Fail-closed live checks: `python eval_failure.py --all` reports **PASS / FAIL /
+  NOT TESTED**. The cold case runs only after `ollama stop` returns success **and**
+  `ollama ps` no longer lists the model; if unload cannot be verified, or the model
+  answers inside the 12 s deadline, the case is `NOT TESTED`, never `PASS`. The timeout
+  case uses a local server that deliberately delays its reply and requires
+  `reason == "timeout"`; the closed-port case stays separate as connection-failure
+  coverage. Exit code is `0` only when every path passed, `1` on a `FAIL`, and `2` when
+  a path was not exercised. Latest run: cold 12.02 s `failed/timeout`, unavailable
+  1.76 s `failed/error`, delayed about 0.3 s `failed/timeout`; all three used lookup +
+  handoff, made no `approve`/`request_refund` call, and exited `0`.
 - The 100% instruction recall covers only the six tested instruction-attempt cases, not
   proof of general injection resistance. The measured detail is in `RESEARCH.md`.
 - Local read-only adversarial audit (rules-only, synthetic orders, 300 fuzz
@@ -281,6 +306,17 @@ calls a tool or authorizes money.
   lautao`) still move money when policy allows. This is a deliberate safety deviation from
   the PRD keyword table, which lists `damaged` and `broken` as refund intent; the PRD is
   unchanged and the deviation is recorded in `RESEARCH.md`.
+- **Money words are not a request.** The first model path accepted a refund whenever the
+  quote contained a money word (`amount`, `charge`, `credit`, `return`). That counted a
+  billing complaint as a request and moved money for "the amount is wrong". Authorization
+  now needs a deterministic explicit-action phrase in the quote; the broad money cue is
+  kept only as a diagnostic. `reimburse` and `reverse this payment` stay model-filled
+  because the rules do not know them, but the same explicit-action check decides whether
+  the model's answer may be used.
+- **Negation is checked before money.** `NO_REFUND_RE` covers not just "I don't want a
+  refund" but `didn't/did not/haven't/hasn't/wasn't/weren't + ask(ed) for / request(ed) /
+  want / need` and `don't/never + reimburse/reverse`. Without that, "I didn't ask for a
+  refund" reached `approve` and `request_refund` with the model disabled.
 - **Fail closed when the model was needed.** If a weak reading triggered the model and
   the call failed (or the breaker was open), a rules-only plan that could reach
   `approve` is not allowed to proceed. Read-only tracking still works. `AGENT_USE_LLM=0`
