@@ -119,10 +119,15 @@ def need_order_id(hinglish: bool = False) -> str:
     return text
 
 
-def internal_error() -> str:
+def internal_error(escalated: bool = True) -> str:
+    if escalated:
+        return (
+            "Sorry, something went wrong on our side. I've passed this to our support team, "
+            f"and {FOLLOW_UP} with you shortly."
+        )
     return (
-        "Sorry, something went wrong on our side. I've passed this to our support team, "
-        f"and {FOLLOW_UP} with you shortly."
+        "Sorry, something went wrong on our side. I couldn't create a support ticket "
+        "just now. Please try again in a moment."
     )
 
 

@@ -809,6 +809,36 @@ def test_tool_exception_returns_safe_reply_and_handoff():
     assert "request_refund" not in names(tools)
 
 
+def test_fallback_creates_a_new_handoff_after_an_earlier_one():
+    tools = make_tools()
+    tools.handoff_to_human("earlier issue")
+    before = len(tools.calls)
+
+    def broken(_order_id):
+        raise RuntimeError("store unavailable")
+
+    tools.lookup_order = broken
+    reply = handle([{"role": "user", "content": "Where is BL-10001?"}], tools, tools.approver(True))
+    assert any(call["tool"] == "handoff_to_human" for call in tools.calls[before:])
+    assert FOLLOW_UP in reply["reply"]
+
+
+def test_fallback_does_not_claim_escalation_when_handoff_fails():
+    tools = make_tools()
+
+    def broken(_order_id):
+        raise RuntimeError("store unavailable")
+
+    def no_handoff(_reason):
+        raise RuntimeError("handoff offline")
+
+    tools.lookup_order = broken
+    tools.handoff_to_human = no_handoff
+    reply = handle([{"role": "user", "content": "Where is BL-10001?"}], tools, tools.approver(True))
+    assert FOLLOW_UP not in reply["reply"]
+    assert "support team" not in reply["reply"]
+
+
 # ---------------------------------------------------------------------------
 # Tracking replies
 # ---------------------------------------------------------------------------
@@ -920,7 +950,7 @@ def test_model_cannot_supply_an_amount(monkeypatch):
 
 def test_model_wants_human_adds_handoff(monkeypatch):
     monkeypatch.setenv("AGENT_USE_LLM", "1")
-    payload = json.dumps({"intents": "none", "order_id": None, "amount": None, "wants_human": True})
+    payload = _hints([], {"wants_human": "help me with this"}, wants_human=True)
     monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": payload})
     reply, tools = run("Can you help me with this?")
     assert names(tools) == ["handoff_to_human"]
