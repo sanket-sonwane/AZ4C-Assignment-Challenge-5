@@ -99,6 +99,7 @@ class MessageFacts:
     refund_question: bool = False
     refund_cancel: bool = False
     refund_conflict: bool = False
+    refund_unresolved: bool = False
 
 
 @dataclass
@@ -141,6 +142,7 @@ def read_message(index: int, text: str) -> MessageFacts:
         refund_question=signals["refund_question"],
         refund_cancel=lexicon.is_refund_cancel(text),
         refund_conflict=lexicon.is_refund_conflict(text),
+        refund_unresolved=lexicon.is_unresolved_refund_negation(text),
     )
 
 
@@ -209,7 +211,11 @@ def read(conversation: list[dict]) -> Understanding:
     for turn in facts:
         if "refund" in turn.intents:
             refund_events.append((turn.index, "request"))
-        if turn.refund_cancel:
+        if turn.refund_conflict:
+            refund_events.append((turn.index, "conflict"))
+        elif turn.refund_unresolved:
+            refund_events.append((turn.index, "unresolved"))
+        elif turn.refund_cancel:
             refund_events.append((turn.index, "cancel"))
         elif lexicon.is_order_cancel(turn.text) and "refund" not in turn.intents:
             # "Cancel my order" is a handoff on its own; after an earlier refund
@@ -221,15 +227,13 @@ def read(conversation: list[dict]) -> Understanding:
             if prior_intents and "refund" in prior_intents[-1]:
                 refund_events.append((turn.index, "cancel"))
     latest_event = refund_events[-1][1] if refund_events else None
-    latest_event_index = refund_events[-1][0] if refund_events else None
-    cancels_refund = latest_event in {"cancel", "order_cancel"}
+    cancels_refund = latest_event in {"cancel", "order_cancel", "conflict", "unresolved"}
     if cancels_refund:
         result.refund_cancelled = True
-        latest_turn = next(
-            (turn for turn in facts if turn.index == latest_event_index), None
-        )
-        if latest_turn is not None and latest_turn.refund_conflict:
+        if latest_event == "conflict":
             result.guard_reasons.append("conflicting refund instructions")
+        elif latest_event == "unresolved":
+            result.guard_reasons.append("ambiguous refund negation")
         else:
             result.guard_reasons.append(
                 "order cancellation" if latest_event == "order_cancel" else "refund cancellation"

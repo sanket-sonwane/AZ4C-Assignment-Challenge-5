@@ -133,8 +133,11 @@ def merge(understanding: Understanding, hints: ModelHints) -> Understanding:
                 # or clear a weak refund reading; the deterministic gate in
                 # the planner owns that decision.
                 continue
+            latest_polarity = lexicon.refund_polarity(understanding.latest_text)
             if (
                 lexicon.has_explicit_refund_cue(quote)
+                and lexicon.refund_polarity(quote) == "request"
+                and latest_polarity not in {"cancel", "conflict", "unresolved", "status"}
                 and not lexicon.NO_REFUND_RE.search(quote)
                 and not lexicon.NO_REFUND_RE.search(understanding.latest_text)
                 and not lexicon.is_refund_policy_question(understanding.latest_text)
