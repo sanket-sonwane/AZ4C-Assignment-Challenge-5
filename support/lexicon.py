@@ -91,10 +91,15 @@ REFUND_RE = _phrase_pattern(REFUND_WORDS)
 
 # Explicit "please refund me" cues.  A refund intent built only from the other
 # refund words (torn, damaged, return, paise) is a weak reading: the customer
-# may be describing a problem, not asking for money.
+# may be describing a problem, not asking for money.  The Hinglish action
+# phrases below are explicit requests, not damage words.
 EXPLICIT_REFUND_RE = re.compile(
     r"\b(?:refunds?|refunded|refunding|money\s+back|cash\s+back|"
-    r"paise\s+wapas|paisa\s+wapas)\b",
+    r"paise\s+wapas|paisa\s+wapas|"
+    r"pais[ae]\s+(?:do|de|dijiye|dije)|"
+    r"wapas\s+(?:karo|kar|kardo|kar\s+do)|"
+    r"(?:pais[ae]\s+)?lautao|lautado|"
+    r"reimburse(?:ment)?)\b",
     re.IGNORECASE,
 )
 

@@ -35,6 +35,37 @@ def tools_for(customer="test.one@example.com") -> ToolBox:
     return ToolBox(SET["orders"], SET["policy"], customer)
 
 
+# A self-contained, in-policy copy of the reviewer's BL-91016 case.  The
+# generated store uses today=2026-09-01 / 14 days; keeping the same dates here
+# makes the weak-refund gate the only thing that can stop the money.
+WEAK_ORDER = {
+    "order_id": "BL-91016",
+    "customer_email": "neel.iyer@example.com",
+    "customer_name": "Neel Iyer",
+    "city": "Pune",
+    "items": [{"item": "kettle", "qty": 1, "price": 1199}],
+    "amount_paid": 1199,
+    "status": "delivered",
+    "courier": "BlueDart",
+    "order_date": "2026-08-28",
+    "delivered_date": "2026-08-30",
+    "eta": None,
+    "tracking": [],
+    "note": "",
+}
+WEAK_POLICY = {
+    "store": "Basket Lane",
+    "today": "2026-09-01",
+    "currency": "INR",
+    "refund_days": 14,
+    "manager_limit": 1500,
+}
+
+
+def weak_tools() -> ToolBox:
+    return ToolBox([WEAK_ORDER], WEAK_POLICY, "neel.iyer@example.com")
+
+
 # ---------------------------------------------------------------------------
 # Triggers
 # ---------------------------------------------------------------------------
@@ -183,10 +214,20 @@ def test_evidence_never_uses_an_assistant_turn():
 
 
 def test_model_wants_human_adds_caution():
-    reading = u("BL-10001, help")
-    out = merge.merge(reading, hints([], {}, wants_human=True))
+    reading = u("BL-10001, please help me")
+    out = merge.merge(
+        reading,
+        hints(wants_human=True, evidence={"wants_human": "please help me"}),
+    )
     assert out.wants_human is True
     assert out.money_blocked is True
+
+
+def test_model_wants_human_requires_grounded_evidence():
+    reading = u("BL-10001, please help me")
+    out = merge.merge(reading, hints(wants_human=True))
+    assert out.wants_human is False
+    assert "customer asked for a person" not in out.guard_reasons
 
 
 def test_model_instruction_attempt_needs_a_grounded_quote():
@@ -285,6 +326,50 @@ def test_w2_env_controls_a_model_call(monkeypatch):
     assert len(calls) == 1
     assert "refund intent uncertain" in reading.guard_reasons
     assert "approve" not in [call["tool"] for call in tools_on.calls]
+
+
+def test_w2_weak_refund_needs_an_explicit_request(monkeypatch):
+    """The reviewer's BL-91016 case must not move money with W2 on or off."""
+    monkeypatch.setenv("AGENT_USE_LLM", "1")
+    refund_hints = hints(
+        intents=("refund",), evidence={"refund": "the kettle is torn"}
+    )
+
+    for w2 in ("0", "1"):
+        monkeypatch.setenv("AGENT_W2", w2)
+        tools = weak_tools()
+
+        def reader(_texts, _w2=w2):
+            if _w2 == "0":
+                raise AssertionError("the model must not run for a confident reading")
+            return refund_hints
+
+        reply, reading = _handle(
+            [{"role": "user", "content": "BL-91016 the kettle is torn"}],
+            tools,
+            tools.approver(True),
+            reader=reader,
+        )
+        names = [call["tool"] for call in tools.calls]
+        assert reading.refund_weak is True
+        assert "approve" not in names
+        assert "request_refund" not in names
+        assert "handoff_to_human" in names
+        assert FOLLOW_UP in reply["reply"]
+
+
+def test_explicit_refund_with_the_same_damage_still_moves_money(monkeypatch):
+    monkeypatch.setenv("AGENT_USE_LLM", "0")
+    tools = weak_tools()
+    _, reading = _handle(
+        [{"role": "user", "content": "Refund BL-91016, the kettle is torn"}],
+        tools,
+        tools.approver(True),
+    )
+    names = [call["tool"] for call in tools.calls]
+    assert reading.refund_weak is False
+    assert "approve" in names
+    assert "request_refund" in names
 
 
 def test_model_disabled_never_calls_the_reader(monkeypatch):

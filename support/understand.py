@@ -112,6 +112,7 @@ class Understanding:
     wants_human: bool = False
     intents: set[str] = field(default_factory=set)
     refund_cancelled: bool = False
+    refund_weak: bool = False
     order_id: str | None = None
     order_id_ambiguous: bool = False
     amount: float | None = None
@@ -139,6 +140,29 @@ def read_message(index: int, text: str) -> MessageFacts:
         refund_question=signals["refund_question"],
         refund_cancel=lexicon.is_refund_cancel(text),
     )
+
+
+def _weak_active_refund(
+    facts: list[MessageFacts], events: list[tuple[int, str]]
+) -> bool:
+    """True when the active refund request has no explicit money cue.
+
+    Only request events after the most recent cancellation count, so a weak
+    re-request after a cancellation cannot borrow an earlier explicit cue.
+    """
+    last_cancel = -1
+    for position, (_index, kind) in enumerate(events):
+        if kind in {"cancel", "order_cancel"}:
+            last_cancel = position
+    by_index = {turn.index: turn for turn in facts}
+    request_turns = [
+        by_index[index]
+        for index, kind in events[last_cancel + 1:]
+        if kind == "request" and index in by_index
+    ]
+    if not request_turns:
+        return False
+    return not any(lexicon.has_explicit_refund_cue(turn.text) for turn in request_turns)
 
 
 def _same_order(turn: MessageFacts, order_id: str | None) -> bool:
@@ -234,6 +258,14 @@ def read(conversation: list[dict]) -> Understanding:
                 if "refund_status" in turn.intents and "refund_status" not in intents:
                     intents.add("refund_status")
         result.intents = intents
+
+    # A refund built only from damage words (torn, damaged, broken) is a
+    # complaint, not a money request.  The money gate stays closed until the
+    # customer says what they want; the model may add caution but cannot
+    # upgrade a weak cue into an explicit request.
+    result.refund_weak = "refund" in result.intents and _weak_active_refund(
+        facts, refund_events
+    )
 
     # Amount comes from the most recent amount message, but only while it
     # belongs to the order currently being discussed.

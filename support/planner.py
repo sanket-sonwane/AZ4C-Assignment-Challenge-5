@@ -14,6 +14,7 @@ UNCLEAR = "unclear request"
 CONFLICTING_IDS = "conflicting order IDs"
 AMBIGUOUS_AMOUNT = "ambiguous refund amount"
 STATUS_QUESTION = "customer asked about an existing refund"
+WEAK_REFUND = "refund intent uncertain"
 
 
 @dataclass
@@ -74,6 +75,14 @@ def build(understanding: Understanding) -> Plan:
     plan.refund_requested = "refund" in understanding.intents and not status_question
     plan.amount = understanding.amount
     plan.money_allowed = not understanding.money_blocked and not status_question
+
+    # A damage-only complaint is not a request for money.  Close the gate
+    # deterministically, whether or not the optional model ran, and let a
+    # person review it.
+    if understanding.refund_weak:
+        if WEAK_REFUND not in reasons:
+            reasons.append(WEAK_REFUND)
+        plan.money_allowed = False
 
     if status_question and not plan.track:
         plan.handoff_reasons = reasons

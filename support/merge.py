@@ -102,9 +102,13 @@ def merge(understanding: Understanding, hints: ModelHints) -> Understanding:
     rejected = 0
 
     if hints.wants_human:
-        understanding.wants_human = True
-        _block(understanding, "customer asked for a person")
-        accepted += 1
+        quote = _valid_quote(hints, "wants_human", sources)
+        if quote is None:
+            rejected += 1
+        else:
+            understanding.wants_human = True
+            _block(understanding, "customer asked for a person")
+            accepted += 1
 
     for intent in hints.intents:
         quote = _valid_quote(hints, intent, sources)
@@ -125,8 +129,9 @@ def merge(understanding: Understanding, hints: ModelHints) -> Understanding:
             accepted += 1
         elif intent == "refund":
             if understanding.intents:
-                # Rules already found an intent; a model intent adds nothing.
-                accepted += 1
+                # Rules already found an intent.  A model label cannot confirm
+                # or clear a weak refund reading; the deterministic gate in
+                # the planner owns that decision.
                 continue
             if (
                 lexicon.has_money_cue(quote)
