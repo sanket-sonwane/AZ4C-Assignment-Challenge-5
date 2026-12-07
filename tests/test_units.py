@@ -957,6 +957,31 @@ def test_model_wants_human_adds_handoff(monkeypatch):
     assert FOLLOW_UP in reply
 
 
+@pytest.mark.parametrize("text", [
+    "I didn't ask for a refund",
+    "I didn't request a refund",
+    "I never asked for a refund",
+    "I wasn't asking for a refund",
+    "I haven't requested a refund",
+])
+def test_refund_negations_never_move_money(text):
+    reply, tools = run(f"BL-10001 {text}")
+    assert "approve" not in names(tools)
+    assert "request_refund" not in names(tools)
+    assert FOLLOW_UP in reply
+
+
+def test_model_refund_negation_is_rejected(monkeypatch):
+    monkeypatch.setenv("AGENT_USE_LLM", "1")
+    text = "I didn't ask for a refund"
+    payload = _hints(["refund"], {"refund": text})
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": payload})
+    reply, tools = run(f"BL-10001 {text}")
+    assert "approve" not in names(tools)
+    assert "request_refund" not in names(tools)
+    assert FOLLOW_UP in reply
+
+
 def test_model_cannot_clear_guard_or_open_money_gate(monkeypatch):
     monkeypatch.setenv("AGENT_USE_LLM", "1")
     payload = json.dumps({"intents": "refund", "order_id": "BL-10001", "amount": 599, "wants_human": False})

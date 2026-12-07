@@ -157,6 +157,28 @@ def test_model_refund_respects_negation():
     assert out.model_status == "rejected"
 
 
+@pytest.mark.parametrize("text", [
+    "I didn't ask for a refund",
+    "I didn't request a refund",
+    "I never asked for a refund",
+    "I wasn't asking for a refund",
+    "I haven't requested a refund",
+    "I did not ask for a refund",
+    "I don't want to reimburse anything",
+    "Please don't reimburse me",
+    "Do not reverse this payment",
+    "I am not asking for a reversal",
+    "No reimbursement needed",
+])
+def test_refund_negations_do_not_create_an_intent(text):
+    reading = u(text)
+    assert "refund" not in reading.intents
+
+    out = merge.merge(reading, hints(["refund"], {"refund": text}))
+    assert "refund" not in out.intents
+    assert out.model_status == "rejected"
+
+
 def test_model_refund_respects_a_policy_question():
     reading = u("BL-10001, explain the money rules")
     out = merge.merge(reading, hints(["refund"], {"refund": "explain the money rules"}))
