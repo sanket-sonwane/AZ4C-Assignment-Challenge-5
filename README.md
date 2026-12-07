@@ -128,7 +128,7 @@ clever code you can't explain.
 ```bash
 python data/generate.py --me your.email@example.com   # use the email your invitation was sent to
 pip install -r requirements.txt
-python -m pytest                                      # 495 tests: sample, own 57, units, model path, 200-case fuzz, full-data sweep, eval harness
+python -m pytest                                      # 675 tests: sample, own 57, units, model path, polarity corpus, 200-case fuzz, full-data sweep, eval harness
 python demo.py                                        # four conversations with the exact tool calls
 python eval_llm.py                                     # optional live model check (30 cases)
 python eval_failure.py --all                           # optional live cold/unavailable/timeout fail-closed check
@@ -206,8 +206,9 @@ calls a tool or authorizes money.
 - Own conversation set: **57/57** (the full PRD §7 list plus destructive multi-turn,
   cancellation, status and cross-order cases).
 - Sample tests: **5/5**.
-- Full suite: **495/495**, including the 200-case deterministic fuzz and the
-  failure-harness tests, on five consecutive runs and in `AGENT_USE_LLM=0` mode.
+- Full suite: **675/675**, including the 200-case deterministic fuzz, the polarity
+  corpus and the failure-harness tests, on five consecutive runs and in
+  `AGENT_USE_LLM=0` mode.
 - Full-data sweep: every generated order as owner and as a different customer; zero
   foreign refunds or tracking calls, zero refunds without a matching approval.
 - Live model check: `python eval_llm.py` runs 30 held-out cases and reports the model
@@ -334,12 +335,26 @@ calls a tool or authorizes money.
   contain a negation ("I don't want the damaged item, refund me", "The refund never
   arrived, please refund me") still raise a refund.
 - **Mixed instructions close the money gate.** A message that both refuses and asks for
-  a refund is neither a cancellation nor a request. `is_refund_conflict` strips the
-  negated clauses and looks for a remaining explicit request; if one exists, the refund
-  intent is dropped, the money gate closes and the agent hands off with the guard reason
-  `conflicting refund instructions`. So "I don't want the damaged item refunded, but
-  please refund the shipping fee" hands off instead of refunding the fee, while "I don't
-  want the damaged item, refund me" still refunds.
+  a refund is neither a cancellation nor a request. `refund_polarity` returns `conflict`
+  when one clause refuses and another requests, or when a single clause contains both.
+  The refund intent is dropped, the money gate closes and the agent hands off with the
+  guard reason `conflicting refund instructions`. So "I don't want the damaged item
+  refunded, but please refund the shipping fee" hands off instead of refunding the fee,
+  while "I don't want the damaged item, refund me" still refunds.
+- **Polarity is resolved per clause, not by keyword.** `refund_polarity` splits the
+  message into clauses and classifies each as request, refusal, status, unresolved or
+  neutral. A clear request in its own clause wins over a status complaint, so "The refund
+  never arrived, please refund me", "I didn't get my refund, please refund me" and "No
+  refund yet, please refund me now" refund. An unrecognised negated refund action fails
+  closed with `ambiguous refund negation`. A bare "refund" is no longer a request:
+  "A refund is the last thing I want" and "Refund? No thanks" hand off. This replaced the
+  status short-circuit, which was already blocking 6 of 30 natural legitimate requests
+  ("I didn't get the item, refund me", "I haven't received it, refund me", "No refund yet,
+  please refund me now", and three variants). Before the resolver, 9 of 15 unrecognised
+  refusals still moved money; after, 0 of 15 do, and 0 of 30 legitimate requests are
+  blocked. `tests/test_polarity.py` holds both corpora in rules-only and synthetic-model
+  modes. This is a bounded clause grammar, not full natural-language understanding: an
+  unusual idiom can still fall to a safe handoff rather than a refund.
 - **Fail closed when the model was needed.** If a weak reading triggered the model and
   the call failed (or the breaker was open), a rules-only plan that could reach
   `approve` is not allowed to proceed. Read-only tracking still works. `AGENT_USE_LLM=0`

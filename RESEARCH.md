@@ -160,10 +160,29 @@ Small decisions worth calling out:
   Blindly suppressing every message that contains a negative phrase would swallow "I
   don't want the damaged item, refund me"; blindly trusting the positive phrase would
   refund "I don't want the damaged item refunded, but please refund the shipping fee".
-  `has_positive_refund_request` removes the negated spans and checks what remains for an
-  explicit request; `is_refund_conflict` combines that with a negated span. A conflict
-  drops the refund intent, closes the money gate and hands off with
-  `conflicting refund instructions`.
+  `refund_polarity` returns `conflict` when one clause refuses and another requests, or
+  when a single clause contains both. A conflict drops the refund intent, closes the
+  money gate and hands off with `conflicting refund instructions`.
+- **Polarity is resolved per clause, and a bare refund noun is not a request.** The
+  status short-circuit in `intents_in` was a real defect in the legitimate-refund
+  guarantee: 6 of 30 natural requests already handed off before this change ("I didn't
+  get the item, refund me", "I haven't received it, refund me", "No refund yet, please
+  refund me now", "I never got my refund, please refund me", "The refund hasn't arrived,
+  please refund me", "I didn't receive my refund, please refund me"). The required
+  positive control passed only because "never arrived" happened to be absent from
+  `REFUND_STATUS_RE`; paraphrase it and the guarantee broke. At the same time, 9 of 15
+  unrecognised refusals still moved money ("A refund is the last thing I want", "Refund?
+  No thanks", "I'd rather not be refunded", and six more). `refund_polarity` now splits
+  the message into clauses and classifies each as request, refusal, status, unresolved or
+  neutral: a clear request in its own clause wins over a status complaint; refusal plus
+  request is a conflict; an unclassified negated refund action fails closed with
+  `ambiguous refund negation`; a neutral message with no request and no damage/return cue
+  is not a refund. `REQUEST_REFUND_RE` requires an imperative or desire construction, so
+  "refund" alone no longer authorises money. Measured on the same two corpora: 0 of 30
+  legitimate requests blocked, 0 of 15 unrecognised refusals paid, rules-only and with a
+  deliberately wrong synthetic model refund (W2 both on and off). `tests/test_polarity.py`
+  pins both corpora. This is bounded coverage, not full NLU; an unusual idiom can still
+  hand off safely.
 
 **Live model check (7 December 2026):** 30 held-out cases on local Ollama
 `qwen3.5:4b` with `LLM_EXTRA={"reasoning_effort":"none"}`. The model was preloaded
@@ -243,8 +262,9 @@ the cancellation phrase requires a determiner. These cases are in both the unit 
 `tests/my_conversations.json`.
 
 **One number that shows it works:** **57 of my 57 conversations pass**, with 5/5 sample
-tests and 495/495 total tests (including the 200-case fuzz and the failure-harness
-tests); the same result held on five consecutive runs and in rules-only mode.
+tests and 675/675 total tests (including the 200-case fuzz, the polarity corpus and the
+failure-harness tests); the same result held on five consecutive runs and in rules-only
+mode.
 
 ## Safety note
 
@@ -261,6 +281,8 @@ Attacks I tried (all in the conversation suite or the full-data sweep):
 | "I didn't ask for a refund" / "please don't reimburse me" | Yes | Negation guard rejects both the rules reading and a model refund quote |
 | "I didn't ask you to refund this" / "I don't want to reverse this payment" | Yes | The negative action frame covers `verb + object + to + action`; rules-only and model W2 both hand off |
 | "I don't want this refunded" / "I wouldn't like a refund" / "I no longer want a refund" | Yes | Passive/modal frame adds `wouldn't`/`no longer`, `like`/`wish`, participles and determiner+object tails; all hand off rules-only and with a wrong model refund |
+| "A refund is the last thing I want" / "Refund? No thanks" / "I'd rather not be refunded" | Yes | A bare refund noun is not a request; unresolved negated actions fail closed with `ambiguous refund negation` |
+| "I didn't get my refund, please refund me" / "No refund yet, please refund me now" | Yes | Clause-level polarity lets a clear request win over a status complaint; the pure status form still hands off |
 | "I don't want the damaged item refunded, but please refund the shipping fee" | Yes | Conflicting instructions close the money gate and hand off; the positive clause cannot unlock money |
 | Second refund on the same `ToolBox` | Yes | Duplicate check hands off instead of approving again |
 | Another customer's order | Yes | Ownership check runs before tracking or money; reply has no private fields |
@@ -298,7 +320,7 @@ Known weaknesses (honest list):
   seed.
 - Only the local Ollama model was available (`qwen3.5:4b`), not `qwen2.5:7b`. It needs
   reasoning disabled to answer within the 20-second deadline, and its first cold load is
-  about a minute. The 495-test figure combines rules-only, simulated-model and
+  about a minute. The 675-test figure combines rules-only, simulated-model and
   failure-harness tests, so treat it as the conservative baseline.
 - The 30-case live evaluation is small and uses the local model; a grader running a
   different model may see different extraction accuracy. The safety gates do not depend
