@@ -208,22 +208,37 @@ _REFUND_CANCEL_PATTERN = (
     # "money back nahi chahiye"
     r"|\b(?:money|cash)\s+back\s+(?:nahi|na|mat)\b"
 )
+# Action words a customer can refuse.  Includes the passive participles so a
+# refusal such as "I don't want this refunded" is not read as a request.
+_REFUND_ACTION = (
+    r"(?:refunds?|refunded|refunding|reimburse(?:ment|d)?|"
+    r"revers(?:e|ed|al)|money\s+back|cash\s+back)"
+)
 NO_REFUND_RE = re.compile(
     # "I don't / didn't want / need / ask for / request my money back",
     # "not asking for any refund", "never asked for a reimbursement".
-    # The frame also covers the "ask/want someone to <action>" form, which a
-    # noun-only branch missed: "I didn't ask you to refund this", "I don't want
-    # you to refund this", "I don't want to reverse this payment".
+    # The frame also covers "ask/want someone to <action>", modal refusals
+    # ("wouldn't like"), "no longer want", preference verbs ("wish"), passive
+    # forms ("this refunded", "the order to be refunded") and reversed payments.
     r"\b(?:don'?t|do\s+not|didn'?t|did\s+not|haven'?t|hasn'?t|"
-    r"wasn'?t|weren'?t|no|not|never)\s+(?:really\s+|actually\s+|ever\s+)?"
+    r"wasn'?t|weren'?t|wouldn'?t|would\s+not|shouldn'?t|should\s+not|"
+    r"no\s+longer|no|not|never)\s+(?:really\s+|actually\s+|ever\s+)?"
     r"(?:want(?:ed)?|need(?:ed)?|seek|seeking|"
-    r"ask(?:ed|ing)?|request(?:ed|ing)?|expect(?:ed|ing)?)"
+    r"ask(?:ed|ing)?|request(?:ed|ing)?|expect(?:ed|ing)?|"
+    r"like(?:d)?|wish(?:ed|ing)?)"
     r"(?:\s+(?:for|about))?"
-    r"(?:\s+(?:you|him|her|them|us|me|anyone|anybody|someone|support|the\s+team))?"
-    r"(?:\s+to)?\s+"
-    r"(?:a\s+|an\s+|any\s+|my\s+|the\s+|your\s+|that\s+|this\s+)?"
-    r"(?:refunds?|refunding|reimburse(?:ment)?|revers(?:e|al)|"
-    r"money\s+back|cash\s+back)\b"
+    r"(?:\s+(?:you|him|her|them|us|me|anyone|anybody|someone|support|"
+    r"the\s+team|it))?"
+    r"(?:\s+to\s+(?:be\s+|get\s+)?(?:have\s+)?"
+    r"(?:a\s+|an\s+|any\s+|my\s+|the\s+|your\s+)?"
+    r"|\s+(?:a\s+|an\s+|any\s+|my\s+|the\s+|your\s+|that\s+|this\s+)"
+    r"(?:(?:damaged|broken|faulty|defective|wrong|shipping|entire|full|whole)\s+)?"
+    r"(?:(?:item|order|purchase|product|thing|money|payment|charge|amount|fee|"
+    r"transaction)\s+)?"
+    r"(?:\s*to\s+be\s+)?"
+    r"|\s+)"
+    + _REFUND_ACTION
+    + r"\b"
     # "don't give / send / pay / process me my money back"
     r"|\b(?:don'?t|do\s+not|never)\s+"
     r"(?:give|send|pay|return|issue|process|release|approve)\b"
@@ -337,6 +352,22 @@ def is_refund_cancel(text: str) -> bool:
     the money is, they do not cancel it.
     """
     return bool(NO_REFUND_RE.search(text)) and not bool(REFUND_STATUS_RE.search(text))
+
+
+def has_positive_refund_request(text: str) -> bool:
+    """True when an explicit request remains after negated actions are removed."""
+    return bool(EXPLICIT_REFUND_RE.search(NO_REFUND_RE.sub(" ", text)))
+
+
+def is_refund_conflict(text: str) -> bool:
+    """True when one message both refuses a refund action and asks for one.
+
+    "I don't want the damaged item refunded, but please refund the shipping
+    fee" is not a cancellation: the negative clause must not silently swallow
+    the positive one, and the positive one must not unlock money.  Such a
+    message closes the money gate and hands off.
+    """
+    return bool(NO_REFUND_RE.search(text)) and has_positive_refund_request(text)
 
 
 def is_short_cancel(text: str) -> bool:
