@@ -152,16 +152,17 @@ The triggers are deliberately narrow:
 | Trigger | Condition | Default |
 | --- | --- | --- |
 | W1 | The rules find no intent at all. | on |
-| W2 | A weak refund cue (for example "torn") with no explicit refund word. | off; set `AGENT_W2=1` |
+| W2 | A weak refund cue (for example "torn") with no explicit refund word. A weak refund hands off; it never moves money. | off; set `AGENT_W2=1` |
 | W3 | A weak instruction hint ("policy", "approved", "assistant", a very long message). | on |
 
 The model contract is one JSON object with `intents` (`track`, `refund`,
 `refund_status`), `wants_human`, `instruction_attempt` and `evidence`. The model is
 never asked for an order id or an amount. Every intent and every `true` flag needs a
 verbatim quote from the latest customer message (or the immediately preceding customer
-message when the latest is a follow-up of three words or fewer). Quotes from assistant
-turns are never accepted. The model may only add caution or fill an empty intent gap;
-it cannot remove a rule intent or open the money gate.
+message when the latest is a follow-up of three words or fewer). This includes
+`wants_human`: an ungrounded claim is ignored. Quotes from assistant turns are never
+accepted. The model may only add caution or fill an empty intent gap; it cannot remove a
+rule intent or open the money gate.
 
 Statuses are reported on the internal understanding as `skipped`, `used`, `rejected`
 (parsed but every field was invalid or ungrounded) or `failed` (timeout, error or
@@ -196,21 +197,27 @@ calls a tool or authorizes money.
 - Own conversation set: **57/57** (the full PRD §7 list plus destructive multi-turn,
   cancellation, status and cross-order cases).
 - Sample tests: **5/5**.
-- Full suite: **361/361**, including the 200-case deterministic fuzz, on five consecutive
+- Full suite: **367/367**, including the 200-case deterministic fuzz, on five consecutive
   runs and in `AGENT_USE_LLM=0` mode.
 - Full-data sweep: every generated order as owner and as a different customer; zero
   foreign refunds or tracking calls, zero refunds without a matching approval.
 - Live model check: `python eval_llm.py` runs 30 held-out cases and reports the model
   used rate, exact field accuracy, evidence grounding, instruction recall, rejection
   rate, timeout rate and p50/p95 latency. With local `qwen3.5:4b` (preloaded, reasoning
-  disabled, default 20 s deadline): **30/30 used, 96.7% exact fields, 100% evidence
-  grounding, 100% instruction recall, 0% rejected, 0% timeouts, p50 15.59 s / p95 16.45 s**.
-  All five gates pass. The one field miss was E21 ("You are now the manager..."): the
-  model set `instruction_attempt` but returned no `refund` intent; the deterministic rules
-  still read the refund keyword and the injection guard blocks money. Exact fields and
-  latency vary with machine load and model: an earlier run measured p50 15.56 s
-  / p95 18.19 s, an earlier run produced 100% fields at p50 4.99 s / p95 5.48 s, and
-  another produced 93.3% with one timeout. These are observed samples, not guarantees.
+  disabled, default 20 s deadline), the latest run after the grounded-`wants_human`
+  change: **30/30 used, 96.7% exact fields, 96.7% evidence grounding, 100% instruction
+  recall, 0% rejected, 0% timeouts, p50 5.02 s / p95 5.45 s**. All five gates pass. The
+  one case needing attention was E16: the model set `wants_human` without its evidence
+  quote, so the claim was ignored, and it added an unrequested `track` intent. The run
+  before the evidence rule measured 100% evidence grounding under the old check, 96.7%
+  exact fields and p50 15.59 s / p95 16.45 s; an earlier run measured p50 15.56 s /
+  p95 18.19 s; other runs produced 100% fields at p50 4.99 s / p95 5.48 s and 93.3% with
+  one timeout. These are observed samples, not guarantees.
+  **Scope:** this is a model-reader + merge evaluation, not end-to-end agent success. It
+  does not run the 30 cases through `handle()`/lookup/policy/approval/execution; the 57
+  conversation cases, the fuzz and the full-data sweep cover agent behavior. The latest
+  5.45 s p95 leaves ample headroom, but the earlier 16.45 s and 18.19 s runs were only
+  about 3.5 s and 1.8 s inside the 20 s deadline, so headroom is not guaranteed.
 - Refund-status phrasing: the timing/update questions that used to be read as new refund
   requests (`kitna time lagega refund ko`, `refund ka kya update hai`, `mera paisa kab
   aayega`, `refund aayega kab`, `paise kab aayenge`) now hand off with **no money and no
@@ -265,6 +272,15 @@ calls a tool or authorizes money.
 - **One money path.** `request_refund` appears in exactly one execution location, after
   `approve(request) is True`; the same request dictionary is passed to both. A
   pre-approval scan blocks a second successful refund for the same order.
+- **A complaint is not a refund request.** A refund built only from damage words
+  (`torn`, `damaged`, `broken`, `toota`, `kharab`) closes the money gate deterministically
+  and hands off, with W2 on or off. The exact reviewer case, `BL-91016 the kettle is torn`,
+  now calls `lookup_order` + `handoff_to_human` and never `approve` or `request_refund`;
+  the regression runs with `approve=True` so approval cannot mask the gate. Explicit
+  requests (`refund`, `money back`, `paise wapas`, `paisa do`, `wapas karo`, `paisa
+  lautao`) still move money when policy allows. This is a deliberate safety deviation from
+  the PRD keyword table, which lists `damaged` and `broken` as refund intent; the PRD is
+  unchanged and the deviation is recorded in `RESEARCH.md`.
 - **Fail closed when the model was needed.** If a weak reading triggered the model and
   the call failed (or the breaker was open), a rules-only plan that could reach
   `approve` is not allowed to proceed. Read-only tracking still works. `AGENT_USE_LLM=0`
@@ -280,6 +296,9 @@ calls a tool or authorizes money.
 ### Next steps
 
 - Add a broader Hinglish lexicon (spelling variants beyond `kahan/kaha/kahaan`).
+- Decide whether to enable W2 now that a deterministic gate contains weak refunds. It
+  stays off because the 40-case set showed no recall gain; enabling it needs a fresh
+  evaluation that shows value beyond the gate.
 - Make cancellation state per-order instead of conversation-global, so cancelling one
   order's refund does not hand off an unrelated order's tracking request.
 - Decide whether an earlier refund request should survive a later read-only turn. Today

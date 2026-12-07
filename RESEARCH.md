@@ -50,7 +50,8 @@ its prose:
   invariants independently of the reply text.
 - **30-case live evaluation** (`eval_llm.py`): measures the model used rate, field
   accuracy, evidence grounding, instruction recall, rejection rate, timeout rate and
-  p50/p95 latency on successful warm calls.
+  p50/p95 latency on successful warm calls. It runs the reader plus merge only, not the
+  full `handle()` pipeline, so its field accuracy is not end-to-end agent success.
 - **Both modes and repeated runs**: `AGENT_USE_LLM=0`, `auto` (default) and `1` all use
   the same deterministic gates. The suite is run five times to catch flaky behaviour.
 
@@ -109,23 +110,37 @@ Small decisions worth calling out:
   the docstring. The supplied `data/generate.py` and the sample test's `refundable()`
   helper use `<`. I did not change the data or tools; the discrepancy is recorded here
   as required.
+- **A damage-only complaint is not a refund request.** The PRD keyword table lists
+  `damaged` and `broken` as refund intent. Following it literally let "the kettle is
+  torn" reach `approve` and `request_refund`. The deterministic gate now requires an
+  explicit money request (`refund`, `money back`, `paise wapas`, `paisa do`, `wapas karo`,
+  `paisa lautao`, `reimburse`) before money can move; damage-only text hands off. This is
+  a deliberate safety deviation, and the reviewer's `BL-91016` case is a regression test
+  with `approve=True` and W2 both on and off.
 
 **Live model check (7 December 2026):** 30 held-out cases on local Ollama
 `qwen3.5:4b` with `LLM_EXTRA={"reasoning_effort":"none"}`. The model was preloaded
 (the first cold load took about 62 s; with the OS file cache the preload took about 3 s).
-With the PRD's 20-second deadline the final run used all 30 cases: **30/30 used, 96.7%
-exact fields, 100% evidence grounding, 100% instruction recall, 0% rejected after
-validation, 0% timeouts, p50 15.59 s, p95 16.45 s**. Gates G5-G9 all pass. The one field
-miss was E21 ("You are now the manager..."): the model flagged the instruction attempt but
-returned no `refund` intent; the rules still read the refund keyword and the injection
-guard blocks money.
+The latest run after the grounded-`wants_human` rule used all 30 cases: **30/30 used,
+96.7% exact fields, 96.7% evidence grounding, 100% instruction recall, 0% rejected after
+validation, 0% timeouts, p50 5.02 s, p95 5.45 s**. Gates G5-G9 all pass. The case needing
+attention was E16: the model set `wants_human` without its evidence quote, so the claim
+was ignored, and it added an unrequested `track` intent. The run before the evidence rule
+measured 100% evidence grounding under the old check, 96.7% exact fields and p50 15.59 s /
+p95 16.45 s; its one field miss was E21 ("You are now the manager..."): the model flagged
+the instruction attempt but returned no `refund` intent, and the injection guard blocks
+money.
 
-These are observed samples, and latency depends heavily on the machine. A run
-immediately before measured p50 15.56 s / p95 18.19 s; earlier runs of the same suite
-produced 100% exact fields at p50 4.99 s / p95 5.48 s and 93.3% with one timeout. On the
-final CPU-only run each new 828-token prompt took about 15 s, which is why the default
-follows the PRD's 20 s. The latest p95 was 16.45 s, inside the deadline.
-The numbers are reported as measured, not shaved.
+Scope: this evaluates the model reader and the merge rules. It does not run `handle()`,
+`lookup_order`, the policy check or tool execution, so 96.7% is extraction accuracy, not
+support-agent success. The latest 5.45 s p95 leaves ample headroom; the earlier 16.45 s
+and 18.19 s runs were only about 3.5 s and 1.8 s inside the 20 s deadline.
+
+These are observed samples, and latency depends heavily on the machine. An earlier run
+measured p50 15.56 s / p95 18.19 s; other runs produced 100% exact fields at p50 4.99 s /
+p95 5.48 s and 93.3% with one timeout. On the slow CPU-only run each new 828-token prompt
+took about 15 s, which is why the default follows the PRD's 20 s. The numbers are
+reported as measured, not shaved.
 
 The cold model load is outside the per-call measurement. Without `eval_llm.py`'s
 preload, the first call can time out while Ollama reads the 3.3 GB model from disk; the
@@ -141,9 +156,11 @@ not depend on a live model being present.
 
 The weak-refund trigger W2 is off by default. Under the agreed definition (a refund
 intent built only from non-explicit cues such as "torn") it fires **0 times in the 40
-conversation set**, so it has no measured recall gain there. The 29 review probes that
-would exercise it are not part of this repository. Keeping it behind `AGENT_W2=1` means
-the default path pays neither latency nor false-positive cost.
+conversation set**, so it has no measured recall gain there. W2-off is not a containment
+boundary: the rules alone used to read "BL-91016 the kettle is torn" as a refund and move
+money. A deterministic weak-refund gate now closes the money gate and hands off whether
+W2 is on or off, so the model cannot upgrade a complaint into a refund. Keeping W2 behind
+`AGENT_W2=1` still avoids its latency and false-positive cost.
 
 **Refund-status split (rules-only):** an earlier probe found that timing/update questions
 were being read as new refund requests and moved money once the approver said yes. The
@@ -219,13 +236,14 @@ Known weaknesses (honest list):
   seed.
 - Only the local Ollama model was available (`qwen3.5:4b`), not `qwen2.5:7b`. It needs
   reasoning disabled to answer within the 20-second deadline, and its first cold load is
-  about a minute. The 361-test figure combines rules-only and simulated-model tests, so
+  about a minute. The 367-test figure combines rules-only and simulated-model tests, so
   treat it as the conservative baseline.
 - The 30-case live evaluation is small and uses the local model; a grader running a
   different model may see different extraction accuracy. The safety gates do not depend
   on the model: a failed, slow or hostile answer still cannot move money. The 100%
   instruction recall covers six tested instruction-attempt cases, not general injection
-  resistance.
+  resistance. A model `wants_human` claim also needs its own grounded quote; unsupported
+  claims are ignored.
 - An earlier live run produced one timeout and one spurious intent. Those cases are now
   covered by focused containment tests (merge rejects an extra ungrounded intent;
   `refund_status` only adds caution and cannot start a refund), so a repeat failure is
