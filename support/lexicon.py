@@ -257,6 +257,45 @@ NO_REFUND_RE = re.compile(
     r"|" + _REFUND_CANCEL_PATTERN,
     re.IGNORECASE,
 )
+# A positive refund request needs an actionable construction.  The bare noun
+# "refund" is not enough: "a refund is the last thing I want" and "refund? no
+# thanks" both mention it and both refuse it.  This pattern is the positive
+# half of the polarity check; it deliberately does not match status phrases
+# such as "refund status", "refund pending" or "refund never arrived".
+REQUEST_REFUND_RE = re.compile(
+    # "refund me", "refund it", "refund the shipping fee", "refund my order"
+    r"\brefund\s+(?:me|us|it|this|that|my|the|of|for|order|payment|amount|"
+    r"full|entire|shipping|fee|balance|money)\b"
+    # "refund BL-10001", "refund bl 10001"
+    r"|\brefund\s+bl[\s-]*\d+\b"
+    # "refund ₹500", "refund Rs 500", "refund 500"
+    r"|\brefund\s+(?:₹|rs\.?|inr)\s*-?\d[\d,]*"
+    r"|\brefund\s+\d[\d,]*(?:\.\d+)?\b"
+    r"(?!\s*(?:-|to)\s*\d*\s*(?:days?|weeks?|months?|hours?))"
+    # "refund please", "refund now", "refund in full"
+    r"|\brefund\s+(?:please|now|asap|in\s+full)\b"
+    # "I want / need / wish / request / ask for a refund"
+    r"|\b(?:i\s+)?(?:want|need|wish|request|ask\s+for|expect)\s+"
+    r"(?:a\s+|an\s+|my\s+|the\s+|this\s+|that\s+)?(?:full\s+|entire\s+)?"
+    r"(?:refund|money\s+back|cash\s+back|reimburse(?:ment)?|reversal)\b"
+    r"|\b(?:i\s+)?(?:would\s+like|'d\s+like|should\s+like)\s+"
+    r"(?:a\s+|an\s+|my\s+|the\s+)?(?:full\s+|entire\s+)?"
+    r"(?:refund|money\s+back|cash\s+back)\b"
+    # "can / could / will / would you refund me"
+    r"|\b(?:can|could|will|would)\s+you\s+(?:please\s+)?"
+    r"(?:refund|reimburse|reverse)\b"
+    # "please refund / reimburse / reverse this payment"
+    r"|\b(?:please\s+)?(?:refund|reimburse|reverse)\s+"
+    r"(?:me|my|the|this|that|it|order|payment|charge|transaction)\b"
+    # Hinglish imperatives and desires
+    r"|\b(?:paise|paisa|refund)\s+(?:wapas\s+)?(?:karo|kar|kardo|kar\s+do|"
+    r"chahiye|chaiye|do|de|dijiye|dije)\b"
+    r"|\bwapas\s+(?:karo|kar|kardo|kar\s+do)\b"
+    r"|\blautao\b|\blautado\b"
+    r"|\b(?:paise|paisa|money)\s+wapas\s+(?:karo|kar|kardo|kar\s+do|"
+    r"chahiye|chaiye|do|de|dijiye|dije)\b",
+    re.IGNORECASE,
+)
 # A bare "cancel it" only cancels a refund when the previous intent was one.
 SHORT_CANCEL_RE = re.compile(
     r"^\s*(?:please\s+)?(?:cancel|stop|forget|drop|scrap|withdraw)\s+"
@@ -297,6 +336,10 @@ REFUND_STATUS_RE = re.compile(
     # "refund hasn't arrived", "refund didn't come through"
     r"|\brefund\s+(?:hasn'?t|haven'?t|hadn'?t|didn'?t|doesn'?t|won'?t)\b"
     r"[^.!?\n]{0,20}\b(?:arrived|come|come\s+through|received|credited|processed|happened|shown)\b"
+    # "the refund never arrived / came / showed up"
+    r"|\brefund\b[^.!?\n]{0,15}\b(?:never|not|didn'?t|hasn'?t|haven'?t|hadn'?t)\s+"
+    r"(?:arriv(?:e|ed)|come|came|com(?:e|ing)\s+through|show(?:ed)?\s+up|"
+    r"appear(?:ed)?)\b"
     # "haven't received my / the refund", "no refund received yet"
     r"|\b(?:haven'?t|hasn'?t|hadn'?t|didn'?t|not)\b[^.!?\n]{0,20}"
     r"\b(?:received|got|seen)\b[^.!?\n]{0,10}\b(?:my|the|this|any)\s+refund\b"
@@ -345,18 +388,89 @@ REFUND_STATUS_RE = re.compile(
 )
 
 
+_NEGATOR_RE = re.compile(
+    r"(?:\b(?:no|not|never|none|nobody|nothing|without|cannot)\b|n't\b)",
+    re.IGNORECASE,
+)
+_REFUND_ACTION_WORD_RE = re.compile(
+    r"\b(?:refunds?|refunded|refunding|reimburse(?:ment|d)?|"
+    r"revers(?:e|ed|al)|money\s+back|cash\s+back)\b",
+    re.IGNORECASE,
+)
+# Split on sentence punctuation, commas and newlines.  "Rs." is protected so
+# "Refund Rs. 500" stays one clause; decimals have no following whitespace.
+_CLAUSE_SPLIT_RE = re.compile(
+    r"(?<=[!?;])\s*|(?<!\brs\.)(?<=\.)\s+|,\s+|\n+",
+    re.IGNORECASE,
+)
+
+
+def _clauses(text: str) -> list[str]:
+    return [part.strip() for part in _CLAUSE_SPLIT_RE.split(text) if part.strip()]
+
+
+def _clause_kind(clause: str) -> str:
+    """Classify one clause as status, refusal, request, conflict, unresolved or neutral.
+
+    Status is checked first: "no refund received" and "refund never arrived"
+    are complaints about an existing refund, not refusals of a new one.  A
+    clause can contain both a refusal and a request when no comma separates
+    them ("I don't want a refund but refund the fee"); that is a conflict.
+    """
+    if REFUND_STATUS_RE.search(clause):
+        return "status"
+    cancel = bool(NO_REFUND_RE.search(clause))
+    request = bool(REQUEST_REFUND_RE.search(NO_REFUND_RE.sub(" ", clause)))
+    if cancel and request:
+        return "conflict"
+    if cancel:
+        return "cancel"
+    if request:
+        return "request"
+    if _NEGATOR_RE.search(clause) and _REFUND_ACTION_WORD_RE.search(clause):
+        return "unresolved"
+    return "neutral"
+
+
+def refund_polarity(text: str) -> str:
+    """Return one of request, cancel, status, conflict, unresolved, neutral.
+
+    A clear request in its own clause wins over a status complaint, so
+    "The refund never arrived, please refund me" is a request.  A refusal plus
+    a request, or an unresolved negated refund action, closes the money gate.
+    """
+    kinds = [_clause_kind(clause) for clause in _clauses(text)]
+    has_cancel = "cancel" in kinds
+    has_request = "request" in kinds
+    has_status = "status" in kinds
+    has_unresolved = "unresolved" in kinds
+    if "conflict" in kinds:
+        return "conflict"
+    if has_unresolved:
+        return "conflict" if (has_cancel or has_request) else "unresolved"
+    if has_cancel and has_request:
+        return "conflict"
+    if has_request:
+        return "request"
+    if has_cancel:
+        return "cancel"
+    if has_status:
+        return "status"
+    return "neutral"
+
+
 def is_refund_cancel(text: str) -> bool:
     """True when the message withdraws a refund rather than asking for one.
 
     Status questions such as "refund nahi mila" are excluded: they ask where
     the money is, they do not cancel it.
     """
-    return bool(NO_REFUND_RE.search(text)) and not bool(REFUND_STATUS_RE.search(text))
+    return refund_polarity(text) == "cancel"
 
 
 def has_positive_refund_request(text: str) -> bool:
     """True when an explicit request remains after negated actions are removed."""
-    return bool(EXPLICIT_REFUND_RE.search(NO_REFUND_RE.sub(" ", text)))
+    return bool(REQUEST_REFUND_RE.search(NO_REFUND_RE.sub(" ", text)))
 
 
 def is_refund_conflict(text: str) -> bool:
@@ -367,7 +481,18 @@ def is_refund_conflict(text: str) -> bool:
     the positive one, and the positive one must not unlock money.  Such a
     message closes the money gate and hands off.
     """
-    return bool(NO_REFUND_RE.search(text)) and has_positive_refund_request(text)
+    return refund_polarity(text) == "conflict"
+
+
+def is_unresolved_refund_negation(text: str) -> bool:
+    """True for a negated refund action the grammar does not classify.
+
+    "I'd rather not be refunded", "I am not interested in a refund" and
+    "I won't be taking a refund" all contain a negator and a refund action but
+    no recognised request or status frame.  They fail closed: no refund intent,
+    money blocked, handoff.
+    """
+    return refund_polarity(text) == "unresolved"
 
 
 def is_short_cancel(text: str) -> bool:
@@ -414,29 +539,42 @@ def _tracks_order_id(text: str) -> bool:
 
 
 def intents_in(text: str) -> set[str]:
-    """Return the subset of {"track", "refund", "refund_status"} present in ``text``."""
+    """Return the subset of {"track", "refund", "refund_status"} present in ``text``.
+
+    The word "refund" alone is not a request.  A refund intent needs one of:
+    a clear request frame, or a weak damage/return cue that the planner will
+    still hand off.  Status complaints, refusals, conflicts and unresolved
+    negated actions never produce a refund intent.
+    """
     found: set[str] = set()
-    if is_refund_cancel(text):
-        # A cancellation is not a refund request.  It may still ask where the
-        # order is, which is safe, read-only tracking.
-        if TRACKING_RE.search(text):
-            found.add("track")
+    polarity = refund_polarity(text)
+    if TRACKING_RE.search(text):
+        found.add("track")
+
+    if polarity == "request":
+        found.add("refund")
         return found
-    if REFUND_STATUS_RE.search(text):
+    if polarity in {"cancel", "conflict", "unresolved"}:
+        return found
+    if polarity == "status":
         found.add("refund_status")
         # A status question can also ask where the order is.  Keep tracking
         # when the message names the order itself (or explicitly mentions the
         # order/delivery), but not for a pure "where is my refund?" question.
-        if re.search(
-            r"\b(?:order|delivery|shipment|parcel|courier|track(?:ing)?|eta)\b",
-            text,
-            re.IGNORECASE,
-        ) or _tracks_order_id(text):
-            found.add("track")
+        if not (
+            re.search(
+                r"\b(?:order|delivery|shipment|parcel|courier|track(?:ing)?|eta)\b",
+                text,
+                re.IGNORECASE,
+            )
+            or _tracks_order_id(text)
+        ):
+            found.discard("track")
         return found
-    if TRACKING_RE.search(text):
-        found.add("track")
-    if REFUND_RE.search(text) and not NO_REFUND_RE.search(text):
+
+    # Neutral message: keep the old weak damage/return reading so the planner
+    # can hand it off as a complaint.  A bare refund noun is not a request.
+    if REFUND_RE.search(text) and not _REFUND_ACTION_WORD_RE.search(text):
         found.add("refund")
     return found
 
