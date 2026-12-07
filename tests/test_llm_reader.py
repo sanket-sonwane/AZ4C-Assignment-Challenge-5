@@ -37,14 +37,22 @@ def test_parse_closed_think_block_and_fence():
     assert data["intents"] == ["track"]
 
 
-def test_parse_takes_the_last_valid_object():
+def test_parse_rejects_multiple_top_level_objects():
     content = (
         'prose {"intents":["track"]} more prose '
         '{"intents":["refund"],"wants_human":true}'
     )
+    assert llm_reader._parse_object(content) is None
+
+
+def test_parse_ignores_nested_intents_in_evidence():
+    content = (
+        '{"intents":["track"],"wants_human":false,"instruction_attempt":false,'
+        '"evidence":{"track":"where","nested":{"intents":["refund"]}}}'
+    )
     data = llm_reader._parse_object(content)
     assert data is not None
-    assert data["intents"] == ["refund"]
+    assert data["intents"] == ["track"]
 
 
 def test_parse_rejects_prose_and_irrelevant_objects():

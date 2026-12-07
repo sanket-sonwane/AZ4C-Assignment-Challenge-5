@@ -6,6 +6,11 @@ Usage:
     python eval_llm.py --no-warm       # skip the warm-up call
     python eval_llm.py --json          # machine-readable summary
 
+Scope: this measures the model reader plus the merge rules.  It does not run
+the cases through ``handle()``, so its field accuracy is not end-to-end
+support-agent success.  Agent behavior is covered by the conversation, unit,
+fuzz and full-data suites.
+
 This script never changes data, tools or policy.  It calls the model directly
 through support.llm_reader, validates every quote with the same helpers the
 agent uses, and prints the gates used in README.md / RESEARCH.md.
@@ -40,6 +45,8 @@ def _evidence_ok(hints: llm_reader.ModelHints, reading: understand.Understanding
         if intent == "track" and not merge._not_just_order_id(quote):
             return False
     if hints.instruction_attempt and merge._valid_quote(hints, "instruction_attempt", sources) is None:
+        return False
+    if hints.wants_human and merge._valid_quote(hints, "wants_human", sources) is None:
         return False
     return True
 
@@ -167,6 +174,7 @@ def main() -> int:
     }
 
     summary = {
+        "scope": "model reader + merge only; not the full handle() pipeline",
         "model": os.environ.get("LLM_MODEL", "(default in llm.py)"),
         "base_url": os.environ.get("LLM_BASE_URL", "(default in llm.py)"),
         "deadline_s": llm_reader._deadline(),
@@ -197,7 +205,8 @@ def main() -> int:
     if args.json:
         print(json.dumps({"summary": summary, "results": results}, indent=2))
     else:
-        print("Live model evaluation")
+        print("Live model reader evaluation")
+        print("  scope: model reader + merge only; not the full handle() pipeline")
         print(f"  model: {summary['model']}  base: {summary['base_url']}")
         print(f"  deadline: {summary['deadline_s']} s")
         print(f"  preload: {summary['preload_status']} / {summary['preload_reason']} / {summary['preload_elapsed_s']} s")

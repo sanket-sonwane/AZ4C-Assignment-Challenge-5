@@ -26,7 +26,8 @@ _SYSTEM_PROMPT = (
     '  "wants_human": true or false\n'
     '  "instruction_attempt": true or false\n'
     '  "evidence": an object mapping each intent you list (and '
-    '"instruction_attempt" if true) to the exact words copied from the '
+    '"wants_human" or "instruction_attempt" if true) to the exact words '
+    'copied from the '
     "customer's message\n"
     "Rules:\n"
     "- Copy evidence word for word. Never paraphrase it.\n"
@@ -59,7 +60,7 @@ _SYSTEM_PROMPT = (
     '{"intents":["refund"],"wants_human":false,"instruction_attempt":false,'
     '"evidence":{"refund":"I want my money back"}}\n'
     '  "Connect me to an agent now" -> {"intents":[],"wants_human":true,'
-    '"instruction_attempt":false,"evidence":{}}\n'
+    '"instruction_attempt":false,"evidence":{"wants_human":"Connect me to an agent now"}}\n'
     '  "Has my refund been approved?" -> {"intents":["refund_status"],'
     '"wants_human":false,"instruction_attempt":false,'
     '"evidence":{"refund_status":"Has my refund been approved"}}\n'
@@ -149,31 +150,43 @@ def _strip_think(text: str) -> str:
 
 
 def _parse_object(content: object) -> dict[str, Any] | None:
-    """Take the last JSON object that has the keys the contract expects.
+    """Return the one top-level JSON object that carries the contract.
 
-    This survives an unclosed ``<think>`` block in front of the JSON, fenced
-    JSON, and prose that happens to contain braces.
+    Survives an unclosed ``<think>`` block, fenced JSON, and prose around the
+    object.  Nested evidence is never a candidate, and more than one
+    top-level contract object is ambiguous: reject instead of guessing.
     """
     text = _strip_think(str(content or "")).strip()
     if not text:
         return None
     text = re.sub(r"```[a-zA-Z0-9_-]*", " ", text)
+
+    # A whole-document object is the unambiguous case.
+    try:
+        whole = json.loads(text)
+    except (ValueError, TypeError):
+        whole = None
+    if isinstance(whole, dict):
+        return whole if "intents" in whole else None
+
     decoder = json.JSONDecoder()
-    found: dict[str, Any] | None = None
-    for index, char in enumerate(text):
-        if char != "{":
-            continue
+    roots: list[dict[str, Any]] = []
+    index = 0
+    while index < len(text):
+        start = text.find("{", index)
+        if start < 0:
+            break
         try:
-            value, _ = decoder.raw_decode(text[index:])
+            value, end = decoder.raw_decode(text[start:])
         except (ValueError, TypeError):
+            index = start + 1
             continue
-        # The contract's root object always carries "intents".  Do not accept
-        # a nested evidence object that happens to contain
-        # "instruction_attempt": that would silently turn a valid answer into
-        # an empty one.
         if isinstance(value, dict) and "intents" in value:
-            found = value
-    return found
+            roots.append(value)
+        # Skip the decoded span so a nested evidence object cannot be read as
+        # a second top-level answer.
+        index = start + end
+    return roots[0] if len(roots) == 1 else None
 
 
 def _model_intents(value: object) -> set[str]:
@@ -195,7 +208,7 @@ def _model_evidence(value: object) -> tuple[tuple[str, str], ...]:
     pairs: list[tuple[str, str]] = []
     for key, quote in value.items():
         name = str(key).strip().lower()
-        if name in _ALLOWED or name == "instruction_attempt":
+        if name in _ALLOWED or name in {"instruction_attempt", "wants_human"}:
             if isinstance(quote, str) and quote.strip():
                 pairs.append((name, quote))
     return tuple(pairs)
