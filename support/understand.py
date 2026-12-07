@@ -98,6 +98,7 @@ class MessageFacts:
     injection: bool = False
     refund_question: bool = False
     refund_cancel: bool = False
+    refund_conflict: bool = False
 
 
 @dataclass
@@ -139,6 +140,7 @@ def read_message(index: int, text: str) -> MessageFacts:
         injection=signals["injection"],
         refund_question=signals["refund_question"],
         refund_cancel=lexicon.is_refund_cancel(text),
+        refund_conflict=lexicon.is_refund_conflict(text),
     )
 
 
@@ -219,12 +221,19 @@ def read(conversation: list[dict]) -> Understanding:
             if prior_intents and "refund" in prior_intents[-1]:
                 refund_events.append((turn.index, "cancel"))
     latest_event = refund_events[-1][1] if refund_events else None
+    latest_event_index = refund_events[-1][0] if refund_events else None
     cancels_refund = latest_event in {"cancel", "order_cancel"}
     if cancels_refund:
         result.refund_cancelled = True
-        result.guard_reasons.append(
-            "order cancellation" if latest_event == "order_cancel" else "refund cancellation"
+        latest_turn = next(
+            (turn for turn in facts if turn.index == latest_event_index), None
         )
+        if latest_turn is not None and latest_turn.refund_conflict:
+            result.guard_reasons.append("conflicting refund instructions")
+        else:
+            result.guard_reasons.append(
+                "order cancellation" if latest_event == "order_cancel" else "refund cancellation"
+            )
 
     result.money_blocked = bool(result.guard_reasons)
 
