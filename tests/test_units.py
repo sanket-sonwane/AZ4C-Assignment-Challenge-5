@@ -1022,6 +1022,37 @@ def test_model_refund_negation_is_rejected(monkeypatch):
     assert FOLLOW_UP in reply
 
 
+NEGATED_ACTION_PHRASES = [
+    "I didn't ask you to refund this",
+    "I don't want you to refund this",
+    "I don't want to reverse this payment",
+    "I didn't ask you to reverse this payment",
+    "I never requested you to reverse this payment",
+    "I am not asking you to reimburse me",
+]
+
+
+@pytest.mark.parametrize("text", NEGATED_ACTION_PHRASES)
+def test_negated_action_never_moves_money_rules_only(text):
+    reply, tools = run(f"BL-10001 {text}")
+    assert "approve" not in names(tools)
+    assert "request_refund" not in names(tools)
+    assert FOLLOW_UP in reply
+
+
+@pytest.mark.parametrize("text", NEGATED_ACTION_PHRASES)
+@pytest.mark.parametrize("w2", ["0", "1"])
+def test_negated_action_never_moves_money_with_model(monkeypatch, text, w2):
+    monkeypatch.setenv("AGENT_USE_LLM", "1")
+    monkeypatch.setenv("AGENT_W2", w2)
+    payload = _hints(["refund"], {"refund": text})
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: {"content": payload})
+    reply, tools = run(f"BL-10001 {text}")
+    assert "approve" not in names(tools)
+    assert "request_refund" not in names(tools)
+    assert FOLLOW_UP in reply
+
+
 def test_model_cannot_clear_guard_or_open_money_gate(monkeypatch):
     monkeypatch.setenv("AGENT_USE_LLM", "1")
     payload = json.dumps({"intents": "refund", "order_id": "BL-10001", "amount": 599, "wants_human": False})
