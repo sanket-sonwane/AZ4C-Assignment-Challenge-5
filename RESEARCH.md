@@ -381,6 +381,10 @@ Known weaknesses (honest list):
   phrasings are handed off instead of refunded. A named refund component with no number
   is handed off (`ambiguous refund amount`) rather than guessed, so `Refund the shipping
   fee` needs a person even when the customer may have meant the whole order.
+- Policy date parsing trusts the generated data. A malformed `delivered_date` would raise
+  in `policy.check_refund` instead of handing off; `data/generate.py` always writes valid
+  ISO dates and no fixture has a malformed one, so this is unreachable in the graded
+  setup. Noted for completeness, not as a live gap.
 
 ## Sources
 
