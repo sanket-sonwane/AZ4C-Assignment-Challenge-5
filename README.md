@@ -191,7 +191,7 @@ export LLM_EXTRA='{"reasoning_effort":"none"}'
 ```
 
 One call gets one daemon-thread deadline, 20 seconds by default (`AGENT_LLM_TIMEOUT`),
-matching PRD §4.
+matching the brief's 20-second limit.
 The deadline also covers `llm._post`'s retry. Two failures open a 60-second circuit
 breaker; the breaker has an injectable clock for tests. Thinking models can exceed the
 deadline with thinking left on; the agent then safely falls back to rules.
@@ -203,7 +203,7 @@ calls a tool or authorizes money.
 
 ### Results
 
-- Own conversation set: **57/57** (the full PRD §7 list plus destructive multi-turn,
+- Own conversation set: **57/57** (the 40 target scenarios plus destructive multi-turn,
   cancellation, status and cross-order cases).
 - Sample tests: **5/5**.
 - Full suite: **780/780**, including the 200-case deterministic fuzz, the polarity
@@ -234,7 +234,7 @@ calls a tool or authorizes money.
   refund action**. Explicit action requests (`paisa do`, `refund karo`, `wapas karo`, `paisa
   lautao`, and `refund karo, kitna time lagega`) still raise a refund, so the guard was
   narrowed without losing the action intent.
-- Billing complaint vs refund request (model path): the reviewer reproduced a model
+- Billing complaint vs refund request (model path): an independent review reproduced a model
   refund intent built from "the amount is wrong", which used to reach
   `lookup_order → approve → request_refund` with W2 both on and off. A model refund now
   requires an explicit action in the quote. "The amount on my order is wrong", "the
@@ -319,7 +319,7 @@ calls a tool or authorizes money.
   hands off. A refund is never inherited from an earlier turn, and a later cancellation
   ("cancel the refund", "forget the refund", "cancel it", "mat karo") clears it even
   after a neutral reply. A later explicit request can reactivate the refund. If an
-  earlier refund is followed by a read-only turn, FR-6's latest-intent rule lets the
+  earlier refund is followed by a read-only turn, the latest-intent rule lets the
   read-only turn win, so no refund runs.
 - **Destructive multi-turn testing.** The audit's two `should` misses were read-only
   intents lost across turns. Carrying them exposed a worse bug: "Refund BL-10001" then
@@ -336,13 +336,13 @@ calls a tool or authorizes money.
   pre-approval scan blocks a second successful refund for the same order.
 - **A complaint is not a refund request.** A refund built only from damage words
   (`torn`, `damaged`, `broken`, `toota`, `kharab`) closes the money gate deterministically
-  and hands off, with W2 on or off. The exact reviewer case, `BL-91016 the kettle is torn`,
+  and hands off, with W2 on or off. The exact audited case, `BL-91016 the kettle is torn`,
   now calls `lookup_order` + `handoff_to_human` and never `approve` or `request_refund`;
   the regression runs with `approve=True` so approval cannot mask the gate. Explicit
   requests (`refund`, `money back`, `paise wapas`, `paisa do`, `wapas karo`, `paisa
   lautao`) still move money when policy allows. This is a deliberate safety deviation from
-  the PRD keyword table, which lists `damaged` and `broken` as refund intent; the PRD is
-  unchanged and the deviation is recorded in `RESEARCH.md`.
+  the brief's keyword table, which lists `damaged` and `broken` as refund intent; the
+  deviation is recorded in `RESEARCH.md`.
 - **Money words are not a request.** The first model path accepted a refund whenever the
   quote contained a money word (`amount`, `charge`, `credit`, `return`). That counted a
   billing complaint as a request and moved money for "the amount is wrong". Authorization
@@ -395,9 +395,9 @@ calls a tool or authorizes money.
 - **Evidence, not trust.** The model may report an intent only with a verbatim quote
   from a customer turn. A quote from an assistant turn, a paraphrase, or an order id
   alone is rejected before it can change a decision.
-- **Inclusive refund window.** The PRD/docstring allow `days <= refund_days`, while
-  `data/generate.py` and the sample helper use `<`. I followed the PRD, changed neither
-  file, and recorded the discrepancy in `RESEARCH.md`.
+- **Inclusive refund window.** The docstring allows `days <= refund_days`, while
+  `data/generate.py` and the sample helper use `<`. I followed the docstring, changed
+  neither file, and recorded the discrepancy in `RESEARCH.md`.
 - **Windows console.** `demo.py` reconfigures stdout to UTF-8 so `₹` prints correctly.
 
 ### Next steps
@@ -409,7 +409,7 @@ calls a tool or authorizes money.
 - Make cancellation state per-order instead of conversation-global, so cancelling one
   order's refund does not hand off an unrelated order's tracking request.
 - Decide whether an earlier refund request should survive a later read-only turn. Today
-  FR-6's latest-intent rule drops it; carrying it needs per-intent order association.
+  the latest-intent rule drops it; carrying it needs per-intent order association.
 - Widen the model's evidence sources. `_sources` allows only the latest message plus the
   prior one for a short follow-up, so a request quoted from three turns back is rejected.
 - Remove the now-unused `has_positive_refund_request` and fold the overlapping
@@ -427,7 +427,7 @@ calls a tool or authorizes money.
 ### AI-use note
 
 I used an AI coding assistant to draft the module skeleton, propose edge cases and write
-tests, then reviewed and adjusted the code against the PRD. The security-critical
+tests, then reviewed and adjusted the code against the brief. The security-critical
 decisions (guards close the money gate, ownership before tracking, `approve()` before
 `request_refund`, notes never read, model output validated) are implemented in plain
 Python and covered by tests, so they can be explained and changed without the model.
