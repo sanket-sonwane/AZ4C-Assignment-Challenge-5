@@ -99,6 +99,7 @@ EXPLICIT_REFUND_RE = re.compile(
     r"pais[ae]\s+(?:do|de|dijiye|dije)|"
     r"wapas\s+(?:karo|kar|kardo|kar\s+do)|"
     r"(?:pais[ae]\s+)?lautao|lautado|"
+    r"(?:get|give|send|return|pay)\s+(?:me\s+)?(?:my|our|the)\s+money(?:\s+back)?|"
     r"reverse(?:d)?\s+(?:the|this|my|that)?\s*(?:payment|charge|transaction)|"
     r"reversal|reimburse(?:ment)?)\b",
     re.IGNORECASE,
@@ -293,7 +294,17 @@ REQUEST_REFUND_RE = re.compile(
     r"|\bwapas\s+(?:karo|kar|kardo|kar\s+do)\b"
     r"|\blautao\b|\blautado\b"
     r"|\b(?:paise|paisa|money)\s+wapas\s+(?:karo|kar|kardo|kar\s+do|"
-    r"chahiye|chaiye|do|de|dijiye|dije)\b",
+    r"chahiye|chaiye|do|de|dijiye|dije)\b"
+    # "can I get my money back", "I want to get my money back".  Past tense
+    # ("did I get my money back?") is deliberately not matched.
+    r"|\b(?:can|could|may)\s+i\s+get\s+(?:my|our|the)\s+money\s+back\b"
+    r"|\bi\s+(?:want|need|would\s+like)\s+to\s+get\s+"
+    r"(?:my|our|the)\s+money\s+back\b"
+    r"|\bi'?d\s+like\s+to\s+get\s+(?:my|our|the)\s+money\s+back\b"
+    # "give me my money back", "send / return my money"
+    r"|\b(?:give|send|return|pay)\s+(?:me\s+)?(?:my|our)\s+money\b"
+    # "process / issue / initiate / start a refund"
+    r"|\b(?:process|issue|initiate|start)\s+(?:a|an|the|my)\s+refund\b",
     re.IGNORECASE,
 )
 # A bare "cancel it" only cancels a refund when the previous intent was one.

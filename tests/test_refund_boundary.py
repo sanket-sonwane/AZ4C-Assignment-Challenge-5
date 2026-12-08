@@ -235,3 +235,41 @@ def test_refund_approval_status_question_is_not_injection(text):
     _, tools = run(text)
     assert_no_money(tools)
     assert "handoff_to_human" in names(tools)
+
+
+# ---------------------------------------------------------------------------
+# Additive money-back / process-refund request frames
+# ---------------------------------------------------------------------------
+
+MONEY_BACK_FRAMES = [
+    "Can I get my money back for BL-10001?",
+    "Please return my money for BL-10001.",
+    "BL-10001 please process a refund.",
+    "Give me my money back for BL-10001.",
+    "Could I get my money back for BL-10001?",
+]
+
+
+@pytest.mark.parametrize("text", MONEY_BACK_FRAMES)
+def test_money_back_frames_are_requests(text):
+    assert lexicon.refund_polarity(text) == "request"
+    _, tools = run(text)
+    assert "approve" in names(tools) and "request_refund" in names(tools)
+
+
+@pytest.mark.parametrize("text", MONEY_BACK_FRAMES)
+def test_money_back_frames_do_not_track(text):
+    _, tools = run(text)
+    assert "track_delivery" not in names(tools)
+
+
+@pytest.mark.parametrize("text", [
+    "Refund only the shipping for BL-10001",
+    "Refund the shipping fee for BL-10001",
+    "Did I get my money back for BL-10001 yet?",
+    "BL-10001 has my refund been approved?",
+])
+def test_money_back_frames_do_not_reopen_the_guard(text):
+    _, tools = run(text)
+    assert_no_money(tools)
+    assert "handoff_to_human" in names(tools)
