@@ -437,6 +437,20 @@ _PARTIAL_REFUND_RE = re.compile(
 _FULL_REFUND_RE = re.compile(
     r"\b(?:full|entire|whole|everything|all)\b", re.IGNORECASE
 )
+# A how-to / process question describes a procedure; it is not an instruction
+# to move money.  Checked clause-locally so an explicit request in another
+# clause ("I want a refund. How do I get my money back?") still refunds.
+_INFORMATIONAL_REFUND_RE = re.compile(
+    r"\b(?:tell|show|explain|teach)\s+me\s+how\b"
+    r"|\bhow\s+to\s+(?:get|process|request|apply|obtain|claim|file|receive)\b"
+    r"|\bhow\s+(?:do|does|can|could|should|would)\s+(?:i|we|you)\b"
+    r"|\bwhat(?:'s|\s+is)\s+the\s+(?:process|procedure)\b"
+    r"|\bwhat\s+are\s+the\s+steps\b"
+    r"|\bsteps?\s+(?:to|for)\s+(?:get|getting|process|processing|request|requesting|apply|applying|claim|claiming)\b"
+    r"|\bexplain\s+(?:the\s+)?(?:refund\s+)?(?:process|procedure|steps?|how)\b"
+    r"|\bguide\s+me\s+(?:through|on)\b",
+    re.IGNORECASE,
+)
 
 
 def _clauses(text: str) -> list[str]:
@@ -465,6 +479,8 @@ def _clause_kind(clause: str) -> str:
     if cancel:
         return "cancel"
     if request:
+        if _INFORMATIONAL_REFUND_RE.search(clause):
+            return "neutral"
         return "request"
     if _NEGATOR_RE.search(clause) and _REFUND_ACTION_WORD_RE.search(clause):
         return "unresolved"

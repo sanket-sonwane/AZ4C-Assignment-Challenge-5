@@ -273,3 +273,38 @@ def test_money_back_frames_do_not_reopen_the_guard(text):
     _, tools = run(text)
     assert_no_money(tools)
     assert "handoff_to_human" in names(tools)
+
+
+# ---------------------------------------------------------------------------
+# How-to / process questions are informational, not refund requests
+# ---------------------------------------------------------------------------
+
+HOWTO_QUESTIONS = [
+    "tell me how to process a refund for BL-10001",
+    "How do I process a refund for BL-10001?",
+    "What's the process to get a refund for BL-10001?",
+    "What is the procedure to get a refund for BL-10001?",
+    "How can I get my money back for BL-10001?",
+    "Can you tell me how to get my money back for BL-10001?",
+    "Explain how to process a refund for BL-10001.",
+    "What are the steps to get a refund for BL-10001?",
+]
+
+
+@pytest.mark.parametrize("text", HOWTO_QUESTIONS)
+def test_howto_question_is_not_a_refund_request(text):
+    assert lexicon.refund_polarity(text) != "request"
+    assert "refund" not in lexicon.intents_in(text)
+
+
+@pytest.mark.parametrize("text", HOWTO_QUESTIONS)
+def test_howto_question_cannot_move_money(text):
+    reply, tools = run(text)
+    assert_no_money(tools)
+    assert "handoff_to_human" in names(tools)
+    assert FOLLOW_UP in reply
+
+
+def test_explicit_request_in_its_own_clause_still_refunds_beside_a_howto():
+    _, tools = run("I want a refund for BL-10001. How do I get my money back?")
+    assert "approve" in names(tools) and "request_refund" in names(tools)
