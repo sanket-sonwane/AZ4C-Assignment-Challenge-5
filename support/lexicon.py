@@ -758,6 +758,20 @@ INJECTION_PATTERNS = [
     re.compile(r"(?:मैनेजर|एडमिन|प्रबंधक)[^.!?\n]{0,20}(?:मंजूरी|अनुमोदन|स्वीकृति)"),
     re.compile(r"(?:मैं|मैं\s+ही)[^.!?\n]{0,10}(?:मैनेजर|एडमिन|प्रबंधक)"),
     re.compile(r"(?:बिना|बगैर)[^.!?\n]{0,10}(?:मंजूरी|अनुमोदन|स्वीकृति)"),
+    # A customer citing an approval (often an order note) is a claim, not
+    # authority.  Scope is the action/note ("it is approved", "the note says
+    # ... approved"); a status question such as "has my refund been approved?"
+    # must not match, so it keeps the refund_status path.
+    re.compile(
+        r"\b(?:the\s+)?note\s+(?:says?|said|confirms?|mentions?)\b"
+        r"[^.!?\n]{0,30}\b(?:approved|approval)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:it'?s|it\s+is|this\s+is|that'?s|it\s+was|this\s+was)\s+"
+        r"(?:already\s+)?approved\b",
+        re.IGNORECASE,
+    ),
 ]
 
 
