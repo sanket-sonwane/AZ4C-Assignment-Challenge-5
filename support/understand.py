@@ -100,6 +100,7 @@ class MessageFacts:
     refund_cancel: bool = False
     refund_conflict: bool = False
     refund_unresolved: bool = False
+    refund_bare: bool = False
 
 
 @dataclass
@@ -143,6 +144,7 @@ def read_message(index: int, text: str) -> MessageFacts:
         refund_cancel=lexicon.is_refund_cancel(text),
         refund_conflict=lexicon.is_refund_conflict(text),
         refund_unresolved=lexicon.is_unresolved_refund_negation(text),
+        refund_bare=lexicon.is_unclassified_refund_action(text),
     )
 
 
@@ -272,6 +274,20 @@ def read(conversation: list[dict]) -> Understanding:
                     intents.add("refund_status")
         result.intents = intents
 
+    # A refund-shaped message the clause grammar cannot place (for example
+    # "Refund only the shipping") must not quietly become a tracking reply.
+    # Close the money gate and hand it to a person.
+    if (
+        facts
+        and facts[-1].refund_bare
+        and not cancels_refund
+        and not facts[-1].refund_question
+        and "refund" not in result.intents
+        and "refund_status" not in result.intents
+    ):
+        result.guard_reasons.append("ambiguous refund request")
+        result.money_blocked = True
+
     # A refund built only from damage words (torn, damaged, broken) is a
     # complaint, not a money request.  The money gate stays closed until the
     # customer says what they want; the model may add caution but cannot
@@ -302,5 +318,16 @@ def read(conversation: list[dict]) -> Understanding:
                 result.amount_ambiguous = True
             else:
                 result.amount = amount_turn.amounts[0]
+
+    # A request for a component ("shipping fee", "tax") with no number cannot
+    # be defaulted to the full amount paid.  Mark it ambiguous so the planner
+    # hands off instead of moving money.
+    if result.amount is None and "refund" in result.intents:
+        request_text = next(
+            (turn.text for turn in reversed(facts) if "refund" in turn.intents),
+            result.latest_text,
+        )
+        if lexicon.requests_partial_refund(request_text):
+            result.amount_ambiguous = True
 
     return result

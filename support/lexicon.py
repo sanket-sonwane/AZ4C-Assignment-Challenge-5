@@ -392,6 +392,19 @@ _NEGATOR_RE = re.compile(
     r"(?:\b(?:no|not|never|none|nobody|nothing|without|cannot)\b|n't\b)",
     re.IGNORECASE,
 )
+# A tracking intent needs a question, not just a shipping noun.  Without this,
+# "Refund the shipping fee" would call track_delivery because it contains
+# "shipping".  Non-receipt phrases ("order not received", "nahi mila") count.
+_TRACKING_QUESTION_RE = re.compile(
+    r"\b(?:where|when|kab|kahan|kaha|kahaan|track|tracking|tracked|status|eta|"
+    r"what\s+happened|kya\s+hua|any\s+update)\b"
+    r"|\b(?:is|are|was|were|has|have|had|did|does|do)\b[^.!?\n]{0,30}"
+    r"\b(?:deliver(?:ed|y)?|ship(?:ped|ment|ping)?|arrive[ds]?|received|"
+    r"parcel|courier|order)\b"
+    r"|\b(?:not|never|nahi|nahin)\s+(?:received|arrived|mila|aaya)\b"
+    r"|\?",
+    re.IGNORECASE,
+)
 _REFUND_ACTION_WORD_RE = re.compile(
     r"\b(?:refunds?|refunded|refunding|reimburse(?:ment|d)?|"
     r"revers(?:e|ed|al)|money\s+back|cash\s+back)\b",
@@ -403,10 +416,25 @@ _CLAUSE_SPLIT_RE = re.compile(
     r"(?<=[!?;])\s*|(?<!\brs\.)(?<=\.)\s+|,\s+|\n+",
     re.IGNORECASE,
 )
+# A request for a component ("shipping fee", "tax") with no number is not the
+# whole order.  Defaulting it to amount_paid would refund more than was asked.
+_PARTIAL_REFUND_RE = re.compile(
+    r"\b(?:shipping|delivery|postage|tax|vat|gst|fee|fees|charge|charges|"
+    r"difference|half|partial)\b",
+    re.IGNORECASE,
+)
+_FULL_REFUND_RE = re.compile(
+    r"\b(?:full|entire|whole|everything|all)\b", re.IGNORECASE
+)
 
 
 def _clauses(text: str) -> list[str]:
     return [part.strip() for part in _CLAUSE_SPLIT_RE.split(text) if part.strip()]
+
+
+def _asks_for_tracking(text: str) -> bool:
+    """True when the tracking word sits in a question, not a refund phrase."""
+    return bool(TRACKING_RE.search(text) and _TRACKING_QUESTION_RE.search(text))
 
 
 def _clause_kind(clause: str) -> str:
@@ -495,6 +523,38 @@ def is_unresolved_refund_negation(text: str) -> bool:
     return refund_polarity(text) == "unresolved"
 
 
+def is_unclassified_refund_action(text: str) -> bool:
+    """True when a refund action word appears with no request/refusal/status frame.
+
+    "Refund only the shipping" and "The refund was processed" mention a refund
+    action but the clause grammar cannot place them.  They fail closed: no
+    refund intent, and the planner hands off instead of treating the message as
+    read-only tracking.
+    """
+    return refund_polarity(text) == "neutral" and bool(
+        _REFUND_ACTION_WORD_RE.search(text)
+    )
+
+
+def requests_partial_refund(text: str) -> bool:
+    """True when a request clause asks for a component without naming an amount.
+
+    "Refund the shipping fee" is a partial amount.  A request that says "full"
+    or "entire" is not partial even if it mentions shipping.  The check is
+    clause-local so "Refund the damaged item, shipping was late" is still a
+    whole-order refund.
+    """
+    for clause in _clauses(text):
+        if _clause_kind(clause) != "request":
+            continue
+        clean = NO_REFUND_RE.sub(" ", clause)
+        if _FULL_REFUND_RE.search(clean):
+            continue
+        if _PARTIAL_REFUND_RE.search(clean):
+            return True
+    return False
+
+
 def is_short_cancel(text: str) -> bool:
     """True for a bare "cancel it" / "never mind"; callers check context."""
     return bool(SHORT_CANCEL_RE.match(text))
@@ -548,7 +608,7 @@ def intents_in(text: str) -> set[str]:
     """
     found: set[str] = set()
     polarity = refund_polarity(text)
-    if TRACKING_RE.search(text):
+    if _asks_for_tracking(text):
         found.add("track")
 
     if polarity == "request":
