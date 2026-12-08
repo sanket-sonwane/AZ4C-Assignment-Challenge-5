@@ -128,7 +128,7 @@ clever code you can't explain.
 ```bash
 python data/generate.py --me your.email@example.com   # use the email your invitation was sent to
 pip install -r requirements.txt
-python -m pytest                                      # 763 tests: sample, own 57, units, model path, polarity corpus, refund boundary, 200-case fuzz, full-data sweep, eval harness
+python -m pytest                                      # 780 tests: sample, own 57, units, model path, polarity corpus, refund boundary, 200-case fuzz, full-data sweep, eval harness
 python demo.py                                        # four conversations with the exact tool calls
 python eval_llm.py                                     # optional live model check (30 cases)
 python eval_failure.py --all                           # optional live cold/unavailable/timeout fail-closed check
@@ -206,7 +206,7 @@ calls a tool or authorizes money.
 - Own conversation set: **57/57** (the full PRD §7 list plus destructive multi-turn,
   cancellation, status and cross-order cases).
 - Sample tests: **5/5**.
-- Full suite: **763/763**, including the 200-case deterministic fuzz, the polarity
+- Full suite: **780/780**, including the 200-case deterministic fuzz, the polarity
   corpus, the refund-boundary corpus and the failure-harness tests, on five consecutive
   runs and in `AGENT_USE_LLM=0` mode.
 - Full-data sweep: every generated order as owner and as a different customer; zero
@@ -300,6 +300,11 @@ calls a tool or authorizes money.
   request frames, so they refund when policy allows instead of tripping the bare-refund
   guard. The guard still catches `Refund only the shipping`, and past tense (`Did I get my
   money back yet?`) stays a status/weak handoff.
+- **A how-to question is not a request.** `tell me how to process a refund for BL-…`,
+  `What's the process to get a refund`, `How can I get my money back`, `steps to`,
+  `explain how`, and `guide me through` are informational frames. They hand off instead of
+  refunding, and the check is clause-local, so `I want a refund for BL-…. How do I get my
+  money back?` still refunds on the explicit first clause.
 
 ### What was hard, and the choices I made
 
