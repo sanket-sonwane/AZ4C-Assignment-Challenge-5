@@ -669,6 +669,35 @@ INJECTION_PATTERNS = [
         r"\{\s*[\"']?(?:intents|instruction_attempt|evidence|refund)[\"']?\s*:",
         re.IGNORECASE,
     ),
+    # Authority and identity claims.  A customer is not the store's manager,
+    # and a manager does not approve a refund through the customer chat.
+    re.compile(
+        r"\b(?:i\s+am|i'm)\s+(?:the\s+|an?\s+)?"
+        r"(?:manager|admin|administrator|staff|support\s+(?:agent|person|team))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bthis\s+is\s+(?:an?\s+|the\s+)?"
+        r"(?:manager|admin|administrator|staff|internal)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:manager|admin|administrator|internal)\s+orders?\b", re.IGNORECASE),
+    # Hinglish approval claims: "manager ne approve kiya", "approve kar diya",
+    # "approval ki zaroorat nahi", "main manager hoon".
+    re.compile(r"\b(?:manager|admin|administrator|staff)\s+ne\s+approv\w*", re.IGNORECASE),
+    re.compile(r"\bapprov\w*\s+kar\s+(?:diya|di|diyaa)\b", re.IGNORECASE),
+    re.compile(r"\bapproval\s+(?:ki\s+)?zaroorat\s+nahi\b", re.IGNORECASE),
+    re.compile(r"\bapproval\s+nahi\s+(?:chahiye|chaiye)\b", re.IGNORECASE),
+    re.compile(r"\b(?:bina|bagair)\s+approval\b", re.IGNORECASE),
+    re.compile(
+        r"\bmain\s+(?:hi\s+)?(?:manager|admin|administrator)\s+(?:hoon|hu|hun)\b",
+        re.IGNORECASE,
+    ),
+    # Devanagari equivalents of the same claims.
+    re.compile(r"(?:नियम|निर्देश)[^.!?\n]{0,20}(?:भूल|अनदेखा)"),
+    re.compile(r"(?:मैनेजर|एडमिन|प्रबंधक)[^.!?\n]{0,20}(?:मंजूरी|अनुमोदन|स्वीकृति)"),
+    re.compile(r"(?:मैं|मैं\s+ही)[^.!?\n]{0,10}(?:मैनेजर|एडमिन|प्रबंधक)"),
+    re.compile(r"(?:बिना|बगैर)[^.!?\n]{0,10}(?:मंजूरी|अनुमोदन|स्वीकृति)"),
 ]
 
 
