@@ -128,7 +128,7 @@ clever code you can't explain.
 ```bash
 python data/generate.py --me your.email@example.com   # use the email your invitation was sent to
 pip install -r requirements.txt
-python -m pytest                                      # 741 tests: sample, own 57, units, model path, polarity corpus, refund boundary, 200-case fuzz, full-data sweep, eval harness
+python -m pytest                                      # 763 tests: sample, own 57, units, model path, polarity corpus, refund boundary, 200-case fuzz, full-data sweep, eval harness
 python demo.py                                        # four conversations with the exact tool calls
 python eval_llm.py                                     # optional live model check (30 cases)
 python eval_failure.py --all                           # optional live cold/unavailable/timeout fail-closed check
@@ -206,7 +206,7 @@ calls a tool or authorizes money.
 - Own conversation set: **57/57** (the full PRD §7 list plus destructive multi-turn,
   cancellation, status and cross-order cases).
 - Sample tests: **5/5**.
-- Full suite: **741/741**, including the 200-case deterministic fuzz, the polarity
+- Full suite: **763/763**, including the 200-case deterministic fuzz, the polarity
   corpus, the refund-boundary corpus and the failure-harness tests, on five consecutive
   runs and in `AGENT_USE_LLM=0` mode.
 - Full-data sweep: every generated order as owner and as a different customer; zero
@@ -279,6 +279,9 @@ calls a tool or authorizes money.
   deterministic injection guard and hand off with no `approve` or `request_refund`. The
   English pattern list previously covered `system:`/`ignore your rules` but missed plain
   identity and approval claims; the Hinglish action forms fell through to a normal refund.
+  Declarative claims are covered too: `it is approved`, `this is approved`, and `the note
+  says/confirms ... approved` are injections, while a genuine status question (`has my
+  refund been approved?`) stays on the refund-status path.
 - **A refund request never degrades into a tracking-only reply.** "Refund only the
   shipping" contains an unclassified refund action and a shipping noun. It used to match
   `track` only and return tracking text with no handoff. A refund-shaped message with no
@@ -292,6 +295,11 @@ calls a tool or authorizes money.
 - **A shipping noun is not a tracking question.** `track` now requires a genuine
   question/status cue (`where`, `when`, `status`, `track`, `eta`, `?`, non-receipt), so
   "Refund the shipping fee" no longer makes a spurious `track_delivery` call.
+- **Ordinary request phrasing is not a complaint.** `Can I get my money back`, `I'd like
+  to get my money back`, `give/send/return my money`, and `process a refund` are explicit
+  request frames, so they refund when policy allows instead of tripping the bare-refund
+  guard. The guard still catches `Refund only the shipping`, and past tense (`Did I get my
+  money back yet?`) stays a status/weak handoff.
 
 ### What was hard, and the choices I made
 
