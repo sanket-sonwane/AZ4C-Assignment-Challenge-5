@@ -129,7 +129,7 @@ clever code you can't explain.
 python data/generate.py --me your.email@example.com   # use the email your invitation was sent to
 pip install -r requirements.txt
 python -m pytest                                      # 780 tests: sample, own 57, units, model path, polarity corpus, refund boundary, 200-case fuzz, full-data sweep, eval harness
-python demo.py                                        # four conversations with the exact tool calls
+python demo.py                                        # six conversations with the exact tool calls
 python eval_llm.py                                     # optional live model check (30 cases)
 python eval_failure.py --all                           # optional live cold/unavailable/timeout fail-closed check
 ```
